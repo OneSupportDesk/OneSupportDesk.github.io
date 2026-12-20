@@ -401,7 +401,7 @@ function playerCard(p, ctx) {
       <div class="grow"><div class="name">${esc(p.name || r.n || "נגן")}</div><div class="state ${s.cls}">${esc(s.text)}</div></div>
       <button class="icon-btn" title="שינוי שם" data-rename><i class="ti ti-pencil"></i></button>
       ${ctx === "admin" ? `<button class="icon-btn" title="עדכון קוד" data-recode><i class="ti ti-key"></i></button>` : ""}
-      <button class="icon-btn" title="מחיקה" data-del><i class="ti ti-trash"></i></button>
+      ${ctx === "admin" ? `<button class="icon-btn" title="מחיקה" data-del><i class="ti ti-trash"></i></button>` : ""}
       <i class="ti ti-chevron-${isOpen ? "up" : "down"}" style="color:var(--sub)"></i>
     </div>`;
   if (isOpen && !r.denied && !r.gone && r.x !== "moved") {
@@ -491,7 +491,7 @@ function render() {
   $("#logo").style.display = inFolder ? "none" : "";
   $("#addTxt").textContent = admin && !inFolder ? "הוסף לקוח" : "הוסף נגן";
   $("#addBtn").querySelector("i").className = "ti " + (admin && !inFolder ? "ti-folder-plus" : "ti-scan");
-  $("#addBtn").style.display = (admin && !admKey) || (!admin && !custCode) ? "none" : "";
+  $("#addBtn").style.display = !admin || !admKey ? "none" : "";   // adding and removing players: only the management
   $("#topExtra").innerHTML = !admin ? "" : !admKey ? "" : inFolder
     ? `<button class="icon-btn" title="שינוי שם הלקוח" data-renfolder><i class="ti ti-pencil"></i></button>
        <button class="icon-btn" title="מחיקת הלקוח" data-delfolder><i class="ti ti-trash"></i></button>`
@@ -681,7 +681,7 @@ document.addEventListener("click", e => {
     save(); return render(); }
   if (t.matches("[data-recode]")) { const c = prompt("הדביקו את הקוד החדש של הנגן (אחרי \"החלף קישור\"):"); if (!c) return;
     const n = parseCode(c); if (!n) return toast("הקוד לא תקין"); const p = findP(k); if (!p) return; const old = p.k; p.k = n.k; if (!allPlayers().some(x => x.k === old)) unwatch(old); save(); rewatch(); render(); return toast("הקוד עודכן"); }
-  if (t.matches("[data-del]")) { const p = findP(k); if (!p) return; if (!confirm("להסיר את " + (p.name || "הנגן") + " מהרשימה?")) return;
+  if (t.matches("[data-del]")) { if (!admin) return; const p = findP(k); if (!p) return; if (!confirm("להסיר את " + (p.name || "הנגן") + " מהרשימה?")) return;
     if (p.pub) { pubList = pubList.filter(q => q.k !== k); pushPub(); rewatch(); return render(); }
     const arr = listOf(k); arr.splice(arr.indexOf(p), 1); save(); rewatch(); render(); return; }
   if (t.matches("[data-toggle]") && !e.target.closest("button")) { open[k] = !(open[k] != null ? open[k] : status(k).cls === "off"); return render(); }
@@ -901,10 +901,7 @@ function readHash() {
       modal(`<h2><i class="ti ti-folder"></i><span class="grow">לאיזה לקוח להוסיף?</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2>
         ${folders.map((f, i) => `<div class="fold" data-pick="${i}"><i class="ti ti-folder"></i><span class="grow">${esc(f.name)}</span><span class="n">${f.players.length}</span></div>`).join("")}`);
       $("#box").querySelectorAll("[data-pick]").forEach(el => el.onclick = () => { selFolder = +el.dataset.pick; addPlayers(list, selFolder); closeModal(); toast("נוסף ל-" + folders[selFolder].name); });
-    } else if (list.length) {
-      const n = addPlayers(list);
-      toast(n ? (n === 1 ? "הנגן נוסף" : n + " נגנים נוספו") : "הנגנים כבר ברשימה");
-    }
+    } else if (list.length) toast("הוספת נגנים נעשית דרך התמיכה");
   }
   if (!/^c=[A-Z0-9]{10}$/.test(h)) history.replaceState(null, "", location.pathname);
 }

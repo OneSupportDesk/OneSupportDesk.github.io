@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2563eb">
+<title>הנגנים שלי</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--ink:#111827;--sub:#6b7280;--line:#e5e7eb;--accent:#2563eb;--soft:#eff4ff;
+--ok:#16a34a;--okbg:#dcfce7;--bad:#dc2626;--badbg:#fee2e2;--warn:#d97706;--warnbg:#fef3c7;--grey:#9ca3af;--r:16px}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:Heebo,system-ui,sans-serif;font-size:15px}
+button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
+.wrap{max-width:1100px;margin:0 auto;padding:16px 14px 60px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:42px;height:42px;border-radius:12px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:23px;flex:none}
+.top h1{font-size:21px;margin:0;font-weight:700}
+.top .sub{color:var(--sub);font-size:13px}
+.grow{flex:1}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #d1d5db;background:#fff;border-radius:999px;padding:7px 14px;font-weight:500;font-size:14px;white-space:nowrap}
+.btn:hover{background:#f9fafb}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.pri:hover{background:#1d4ed8}
+.btn.danger{color:var(--bad);border-color:#fca5a5}
+.btn i{font-size:17px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px}
+.pl{margin-top:10px}
+.pl .head{display:flex;align-items:center;gap:10px;cursor:pointer}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;box-shadow:0 0 0 4px rgba(0,0,0,.04)}
+.dot.on{background:var(--ok);box-shadow:0 0 0 4px var(--okbg)}
+.dot.off{background:var(--bad);box-shadow:0 0 0 4px var(--badbg)}
+.dot.dis,.dot.wait{background:var(--grey)}
+.name{font-weight:700;font-size:16px}
+.state{font-size:14px}
+.state.on{color:var(--ok)}.state.off{color:var(--bad)}.state.dis,.state.wait{color:var(--sub)}
+.icon-btn{width:34px;height:34px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;color:var(--sub);font-size:18px}
+.icon-btn:hover{background:#f3f4f6;color:var(--ink)}
+.details{color:var(--sub);font-size:13px;margin:8px 0 0;line-height:1.7}
+.ltr{direction:ltr;unicode-bidi:isolate}
+.acts{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin-top:12px}
+.act{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 4px;border-radius:12px;background:#f3f4f6;font-size:12.5px;font-weight:500;text-align:center;min-height:68px;justify-content:center}
+.act:hover{background:#e5e7eb}
+.act i{font-size:22px}
+.act.blue{background:var(--soft);color:var(--accent)}
+.act.blue:hover{background:#dbe7ff}
+.act[disabled]{opacity:.4;cursor:default}
+.act .note{font-size:11px;color:var(--sub);font-weight:400}
+.empty{text-align:center;padding:40px 16px;color:var(--sub)}
+.empty i{font-size:46px;color:var(--accent);display:block;margin-bottom:8px}
+.cols{display:grid;grid-template-columns:300px 1fr;gap:14px}
+@media(max-width:760px){.cols{grid-template-columns:1fr}}
+.fold{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;cursor:pointer;margin-top:4px}
+.fold:hover{background:#f3f4f6}
+.fold.sel{background:var(--soft);color:var(--accent);font-weight:500}
+.fold .n{color:var(--sub);font-size:13px}
+.fold.sel .n{color:var(--accent)}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+input.in{font:inherit;border:1px solid #d1d5db;border-radius:10px;padding:8px 12px;flex:1;min-width:180px;background:#fff}
+input.in:focus{outline:2px solid #bfdbfe;border-color:var(--accent)}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 18px;border-radius:12px;font-size:14px;z-index:60;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+.toast.show{opacity:1}
+.modal{position:fixed;inset:0;background:rgba(17,24,39,.5);display:none;align-items:center;justify-content:center;z-index:50;padding:14px}
+.modal.show{display:flex}
+.box{background:#fff;border-radius:18px;padding:18px;max-width:560px;width:100%;max-height:90vh;overflow:auto}
+.box h2{font-size:18px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.box h2 .grow{flex:1}
+.hist{width:100%;border-collapse:collapse;font-size:14px}
+.hist td{padding:7px 4px;border-top:1px solid var(--line)}
+.kpi{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.kpi div{background:#f3f4f6;border-radius:12px;padding:10px;text-align:center}
+.kpi b{display:block;font-size:20px}
+.kpi span{font-size:12px;color:var(--sub)}
+video,canvas.scan{width:100%;border-radius:12px;background:#000}
+.shot{width:100%;border-radius:12px;border:1px solid var(--line)}
+.done{color:var(--ok);font-size:12px}
+.foot{text-align:center;color:var(--sub);font-size:12px;margin-top:26px}
+.badge{font-size:12px;background:var(--soft);color:var(--accent);border-radius:999px;padding:2px 9px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="logo"><i class="ti ti-device-tv"></i></div>
+    <div class="grow"><h1 id="title">הנגנים שלי</h1><div class="sub" id="summary"></div></div>
+    <button class="btn pri" id="addBtn"><i class="ti ti-scan"></i> הוסף נגן</button>
+  </div>
+  <div id="main"></div>
+  <div class="foot">SupportDesk · מוקד תמיכה</div>
+</div>
+
+<div class="modal" id="modal"><div class="box" id="box"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script>
+"use strict";
+// The project's monitoring database (rules: a device's place is readable only with its link key).
+const DB = "https://onesupportdesk-b16dc-default-rtdb.europe-west1.firebasedatabase.app";
+const PAGE = location.origin + location.pathname;
+const OFF_MS = 100000;                    // no "alive" for 100 s = not connected (devices send every 30 s)
+
+// ------------------------------------------------------------------ storage (this browser only)
+const store = {
+  get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+let admin = store.get("sd_admin", false);
+let players = store.get("sd_players", []);          // customer: [{k, name}]
+let folders = store.get("sd_folders", []);          // admin: [{name, players: [{k, name}]}]
+let selFolder = store.get("sd_sel", 0);
+const recs = {};                                    // k -> the device's last record
+const streams = {};                                 // k -> EventSource
+const open = {};                                    // k -> expanded
+const pending = {};                                 // k -> {id, what, at}
+const wasOn = {};
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("show"), 2600); }
+function save() { store.set("sd_players", players); store.set("sd_folders", folders); store.set("sd_sel", selFolder); }
+
+// ------------------------------------------------------------------ codes and links
+// "SD-5369-27A1-CA81-AA03-K7Q2-M9XW-PT4B-N8CD" (from the player) -> "a-536927a1ca81aa03_K7Q2M9XWPT4BN8CD"
+function parseCode(s) {
+  s = String(s || "").trim();
+  const m = s.match(/#add=([^&\s]+)/);
+  if (m) return parseAdd(m[1])[0] || null;
+  if (/^a-[0-9a-z]+_[A-Z0-9]{16}$/.test(s)) return { k: s, name: "" };
+  const raw = s.toUpperCase().replace(/^SD/, "").replace(/[^0-9A-Z]/g, "");
+  if (raw.length < 20) return null;
+  const ck = raw.slice(-16), id = raw.slice(0, -16).toLowerCase();
+  if (!/^[0-9a-z]+$/.test(id)) return null;
+  return { k: "a-" + id + "_" + ck, name: "" };
+}
+function parseAdd(h) {
+  return h.split(",").map(x => { const [k, n] = x.split("~"); return { k: decodeURIComponent(k || ""), name: decodeURIComponent(n || "") }; })
+          .filter(p => /^a-[0-9a-z]+_[A-Z0-9]{16}$/.test(p.k));
+}
+function linkFor(list) {
+  return PAGE + "#add=" + list.map(p => p.k + "~" + encodeURIComponent(p.name || "")).join(",");
+}
+function codeFor(k) {
+  const raw = (k.slice(2, k.indexOf("_")) + k.slice(k.indexOf("_") + 1)).toUpperCase();
+  return "SD" + raw.match(/.{1,4}/g).map(x => "-" + x).join("");
+}
+
+// ------------------------------------------------------------------ live status (one stream per device)
+function watch(k) {
+  if (streams[k]) return;
+  const es = new EventSource(DB + "/hb/" + k + ".json");
+  streams[k] = es;
+  const onEv = (kind) => (e) => {
+    let d; try { d = JSON.parse(e.data); } catch (x) { return; }
+    if (!d) return;
+    if (d.path === "/") recs[k] = kind === "put" ? (d.data || null) : Object.assign(recs[k] || {}, d.data || {});
+    else {
+      const key = d.path.replace(/^\//, "").split("/")[0];
+      recs[k] = recs[k] || {};
+      if (d.data === null) delete recs[k][key]; else recs[k][key] = d.data;
+    }
+    if (recs[k] === null) recs[k] = { gone: true };
+    checkPending(k);
+    render();
+  };
+  es.addEventListener("put", onEv("put"));
+  es.addEventListener("patch", onEv("patch"));
+  es.addEventListener("cancel", () => { recs[k] = { denied: true }; render(); });
+  es.addEventListener("auth_revoked", () => { recs[k] = { denied: true }; render(); });
+}
+function unwatch(k) { if (streams[k]) { streams[k].close(); delete streams[k]; } }
+function allPlayers() { return admin ? folders.flatMap(f => f.players) : players; }
+function rewatch() {
+  const want = new Set(allPlayers().map(p => p.k));
+  Object.keys(streams).forEach(k => { if (!want.has(k)) unwatch(k); });
+  want.forEach(watch);
+}
+
+function status(k) {
+  const r = recs[k];
+  if (!r) return { cls: "wait", text: "טוען…" };
+  if (r.denied || r.gone || r.x === "moved") return { cls: "dis", text: "אין גישה – הקישור הוחלף או הוסר" };
+  if (r.x === 1) return { cls: "dis", text: "הסוכן כובה בנגן" };
+  if (r.mon === false) return { cls: "dis", text: "ניטור מושבת" };
+  const t = Number(r.t) || 0, age = Date.now() - t;
+  if (age < OFF_MS) return { cls: "on", text: "מחובר" };
+  return { cls: "off", text: "לא מחובר מ-" + hm(t) + " (" + dur(age) + ")" };
+}
+function hm(t) { const d = new Date(t), now = new Date(); const s = d.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === now.toDateString() ? s : d.toLocaleDateString("he-IL", { day: "numeric", month: "numeric" }) + " " + s; }
+function dur(ms) { const m = Math.round(ms / 60000); if (m < 60) return m + " דק'"; const h = Math.floor(m / 60); if (h < 24) return h + " ש' " + (m % 60) + " ד'"; return Math.floor(h / 24) + " ימים"; }
+function pct(x) { return x == null ? "—" : (Math.round(Number(x) * 10) / 10) + "%"; }
+
+// ------------------------------------------------------------------ notifications (while the page is open)
+function beep() { try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain();
+  o.connect(g); g.connect(a.destination); o.frequency.value = 880; g.gain.value = .12; o.start(); o.stop(a.currentTime + .35); } catch (e) {} }
+function notifyChanges() {
+  allPlayers().forEach(p => {
+    const s = status(p.k).cls;
+    if (wasOn[p.k] === true && s === "off") {
+      beep();
+      try { if (Notification.permission === "granted") new Notification("נגן לא מחובר", { body: (p.name || "נגן") + " – לא מחובר", icon: "icon.svg" }); } catch (e) {}
+    }
+    if (s === "on") wasOn[p.k] = true; else if (s === "off") wasOn[p.k] = false;
+  });
+}
+document.addEventListener("click", () => { try { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); } catch (e) {} }, { once: true });
+
+// ------------------------------------------------------------------ commands
+const ACTIONS = [
+  { do: "reboot", icon: "ti-refresh", label: "הפעלה מחדש", ask: "להפעיל מחדש את הנגן?" },
+  { do: "apprestart", icon: "ti-reload", label: "האפליקציה מחדש", app: true },
+  { do: "app", icon: "ti-app-window", label: "פתיחת האפליקציה", app: true },
+  { do: "shot", icon: "ti-camera", label: "צילום מסך" },
+  { do: "anydesk", icon: "ti-device-desktop-share", label: "AnyDesk מחדש" },
+];
+async function send(k, what) {
+  const id = "w" + Date.now();
+  try {
+    const r = await fetch(DB + "/cmd/" + k + ".json", { method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, do: what, t: { ".sv": "timestamp" } }) });
+    if (!r.ok) throw new Error(r.status);
+    pending[k] = { id, what, at: Date.now() };
+    const slow = recs[k] && recs[k].mon === false;
+    toast("נשלח – הנגן יבצע תוך " + (slow ? "5 דקות" : "חצי דקה"));
+    render();
+    return id;
+  } catch (e) { toast("לא נשלח – בדקו את החיבור לאינטרנט"); return null; }
+}
+function checkPending(k) {
+  const p = pending[k], r = recs[k];
+  if (p && r && typeof r.cmd === "string" && r.cmd.indexOf(p.id) === 0) { p.done = true; }
+}
+async function action(k, a) {
+  if (a.ask && !confirm(a.ask)) return;
+  const id = await send(k, a.do);
+  if (id && a.do === "shot") shot(k, id);
+}
+async function shot(k, id) {
+  modal(`<h2><i class="ti ti-camera"></i><span class="grow">צילום מסך</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2>
+         <div id="shotBox" class="details">מחכה לנגן… (עד דקה וחצי)</div>`);
+  const until = Date.now() + 120000;
+  while (Date.now() < until && $("#shotBox")) {
+    await new Promise(r => setTimeout(r, 4000));
+    try {
+      const s = await (await fetch(DB + "/shot/" + k + ".json")).json();
+      if (s && s.id === id) {
+        const box = $("#shotBox"); if (!box) return;
+        box.innerHTML = s.img ? `<img class="shot" alt="צילום מסך של הנגן" src="data:image/jpeg;base64,${s.img}">`
+                              : `<span style="color:var(--bad)">הנגן לא הצליח לצלם${s.err ? " (" + esc(s.err) + ")" : ""}</span>`;
+        fetch(DB + "/shot/" + k + ".json", { method: "DELETE" }).catch(() => {});
+        return;
+      }
+    } catch (e) {}
+  }
+  const box = $("#shotBox"); if (box) box.innerHTML = "הנגן לא ענה. אם הוא לא מחובר – הצילום לא יגיע.";
+}
+
+// ------------------------------------------------------------------ the page
+function playerCard(p, ctx) {
+  const k = p.k, r = recs[k] || {}, s = status(k);
+  const isOpen = open[k] != null ? open[k] : s.cls === "off";
+  const ad = String(r.ad || "").replace(/\D/g, "");
+  const hasApp = !!r.app;
+  let html = `<div class="card pl" data-k="${esc(k)}">
+    <div class="head" data-toggle>
+      <span class="dot ${s.cls}"></span>
+      <div class="grow"><div class="name">${esc(p.name || r.n || "נגן")}</div><div class="state ${s.cls}">${esc(s.text)}</div></div>
+      <button class="icon-btn" title="שינוי שם" data-rename><i class="ti ti-pencil"></i></button>
+      ${ctx === "admin" ? `<button class="icon-btn" title="עדכון קוד" data-recode><i class="ti ti-key"></i></button>` : ""}
+      <button class="icon-btn" title="מחיקה" data-del><i class="ti ti-trash"></i></button>
+      <i class="ti ti-chevron-${isOpen ? "up" : "down"}" style="color:var(--sub)"></i>
+    </div>`;
+  if (isOpen && !r.denied && !r.gone && r.x !== "moved") {
+    const det = [];
+    if (r.up24 != null) det.push("זמינות 24 ש' " + pct(r.up24));
+    if (r.dr7 != null) det.push(r.dr7 + " ניתוקים ב-7 ימים");
+    if (r.net) det.push(r.net === "Ethernet" ? "כבל" : esc(r.net));
+    if (r.ip) det.push(`<span class="ltr">${esc(String(r.ip).replace(/\/.*/, ""))}</span>`);
+    if (r.rssi) det.push(`אות <span class="ltr">${esc(r.rssi)} dBm</span>`);
+    if (r.b) det.push("הודלק " + hm(Number(r.b)));
+    if (r.brt !== undefined) det.push(r.brt ? "בהירות מקסימום" : "בהירות רגילה");
+    if (r.app) det.push("אפליקציה: " + esc(r.app));
+    html += `<div class="details">${det.join(" · ")}</div>`;
+    const pd = pending[k];
+    if (pd) html += `<div class="${pd.done ? "done" : "details"}" style="margin-top:6px">${pd.done ? "✓ הנגן ביצע: " : "⏳ ממתין לנגן: "}${esc((ACTIONS.find(a => a.do === pd.what) || {}).label || pd.what)}</div>`;
+    html += `<div class="acts">`;
+    ACTIONS.forEach((a, i) => {
+      const dis = a.app && !hasApp;
+      html += `<button class="act" data-act="${i}" ${dis ? "disabled title='לא נבחרה אפליקציה בנגן'" : ""}><i class="ti ${a.icon}"></i>${a.label}${dis ? `<span class="note">לא נבחרה אפליקציה</span>` : ""}</button>`;
+    });
+    html += `<a class="act blue" ${ad ? `href="anydesk:${ad}"` : "disabled"} style="text-decoration:none"><i class="ti ti-plug-connected"></i>התחבר ב-AnyDesk${ad ? `<span class="note ltr">${ad.replace(/(\d)(?=(\d{3})+$)/g, "$1 ")}</span>` : ""}</a>`;
+    html += `<button class="act" data-hist><i class="ti ti-history"></i>היסטוריה</button></div>`;
+  }
+  return html + `</div>`;
+}
+
+function sorted(list) {
+  const rank = p => ({ off: 0, wait: 1, on: 2, dis: 3 }[status(p.k).cls]);
+  return list.slice().sort((a, b) => rank(a) - rank(b));
+}
+
+function render() {
+  notifyChanges();
+  const list = allPlayers();
+  const off = list.filter(p => status(p.k).cls === "off").length, on = list.filter(p => status(p.k).cls === "on").length;
+  $("#summary").textContent = list.length ? `${on} מחוברים${off ? " · " + off + " לא מחוברים" : ""}` : "";
+  document.title = (off ? "(" + off + ") " : "") + (admin ? "ניהול נגנים" : "הנגנים שלי");
+  $("#title").textContent = admin ? "ניהול נגנים" : "הנגנים שלי";
+  if (admin) return renderAdmin();
+  if (!players.length) {
+    $("#main").innerHTML = `<div class="card empty"><i class="ti ti-device-tv"></i><b>עוד אין נגנים</b><br>
+      סרקו את קוד ה-QR שבנגן, או לחצו "הוסף נגן" והדביקו את הקוד</div>`;
+    return;
+  }
+  $("#main").innerHTML = sorted(players).map(p => playerCard(p, "customer")).join("");
+}
+
+function renderAdmin() {
+  if (selFolder >= folders.length) selFolder = Math.max(0, folders.length - 1);
+  const f = folders[selFolder];
+  let left = `<div class="card"><div class="row" style="margin-bottom:6px"><b class="grow" style="font-size:16px">לקוחות</b>
+      <button class="btn" data-newfolder><i class="ti ti-folder-plus"></i> לקוח חדש</button></div>`;
+  if (!folders.length) left += `<div class="details">לחצו "לקוח חדש" כדי להתחיל</div>`;
+  folders.forEach((x, i) => {
+    const offN = x.players.filter(p => status(p.k).cls === "off").length;
+    left += `<div class="fold ${i === selFolder ? "sel" : ""}" data-folder="${i}"><i class="ti ti-folder"></i><span class="grow">${esc(x.name)}</span>
+      ${offN ? `<span class="dot off" title="${offN} לא מחוברים"></span>` : ""}<span class="n">${x.players.length}</span></div>`;
+  });
+  left += `</div>`;
+  let right = "";
+  if (f) {
+    right = `<div class="card"><div class="row"><b class="grow" style="font-size:17px">${esc(f.name)}</b>
+        <button class="icon-btn" title="שינוי שם הלקוח" data-renfolder><i class="ti ti-pencil"></i></button>
+        <button class="icon-btn" title="מחיקת הלקוח" data-delfolder><i class="ti ti-trash"></i></button>
+        <button class="btn" data-copylink><i class="ti ti-copy"></i> העתק קישור</button>
+        <button class="btn pri" data-wa><i class="ti ti-brand-whatsapp"></i> שלח קישור ללקוח</button></div>
+      <div class="row" style="margin-top:10px"><input class="in ltr" id="codeIn" placeholder="הדבק קוד נגן (SD-…) או קישור" style="text-align:right">
+        <button class="btn" data-addcode><i class="ti ti-plus"></i> הוסף</button><button class="btn" data-scan><i class="ti ti-scan"></i> סרוק</button></div></div>`;
+    right += f.players.length ? sorted(f.players).map(p => playerCard(p, "admin")).join("")
+                              : `<div class="card empty pl"><i class="ti ti-qrcode"></i>הוסיפו את הנגנים של ${esc(f.name)} – סריקה או הדבקת קוד</div>`;
+  }
+  const old = $("#codeIn"), keep = old ? old.value : "", focused = old && document.activeElement === old;
+  $("#main").innerHTML = `<div class="cols"><div>${left}</div><div>${right}</div></div>`;
+  const ni = $("#codeIn");
+  if (ni) { ni.value = keep; if (focused) ni.focus(); }
+}
+
+function listOf(k) { if (!admin) return players; const f = folders.find(f => f.players.some(p => p.k === k)); return f ? f.players : []; }
+function findP(k) { return allPlayers().find(p => p.k === k); }
+
+function addPlayers(list, folderIdx) {
+  const target = admin ? (folders[folderIdx == null ? selFolder : folderIdx] || null) : null;
+  if (admin && !target) { toast("קודם צרו לקוח (תיקייה)"); return 0; }
+  const arr = admin ? target.players : players;
+  let n = 0;
+  list.forEach(p => {
+    const id = p.k.split("_")[0];
+    const old = arr.find(x => x.k.split("_")[0] === id);        // the same device with a new link: replace
+    if (old) { if (old.k !== p.k) { old.k = p.k; n++; } if (p.name && !old.name) old.name = p.name; }
+    else { arr.push({ k: p.k, name: p.name || "" }); n++; }
+  });
+  save(); rewatch(); render();
+  return n;
+}
+
+// ------------------------------------------------------------------ dialogs
+function modal(html) { $("#box").innerHTML = html; $("#modal").classList.add("show"); }
+function closeModal() { stopScan(); $("#modal").classList.remove("show"); $("#box").innerHTML = ""; }
+$("#modal").addEventListener("click", e => { if (e.target.id === "modal" || e.target.closest("[data-close]")) closeModal(); });
+
+function addDialog() {
+  modal(`<h2><i class="ti ti-scan"></i><span class="grow">הוסף נגן</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2>
+    <div class="details" style="margin:0 0 10px">הדביקו את הקוד מהנגן (מסך הסוכן ← "קישור ללקוח"), או סרקו את ה-QR</div>
+    <div class="row"><input class="in ltr" id="dlgCode" placeholder="SD-…" style="text-align:right"><button class="btn pri" id="dlgAdd"><i class="ti ti-plus"></i> הוסף</button></div>
+    <div class="row" style="margin-top:10px"><button class="btn" id="dlgScan"><i class="ti ti-camera"></i> סריקה במצלמה</button></div>
+    <div id="scanBox" style="margin-top:10px"></div>`);
+  $("#dlgAdd").onclick = () => { const p = parseCode($("#dlgCode").value); if (!p) return toast("הקוד לא תקין"); addPlayers([p]) ? toast("הנגן נוסף") : toast("הנגן כבר ברשימה"); closeModal(); };
+  $("#dlgScan").onclick = () => startScan(t => { const p = parseCode(t); if (p) { addPlayers([p]); toast("הנגן נוסף"); closeModal(); } });
+}
+
+let scanStream = null, scanTimer = null;
+async function startScan(onText) {
+  const box = $("#scanBox") || (modal(`<h2><i class="ti ti-scan"></i><span class="grow">סריקה</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2><div id="scanBox"></div>`), $("#scanBox"));
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+  } catch (e) { box.innerHTML = `<div class="details">אין גישה למצלמה. אפשר לסרוק עם אפליקציית המצלמה של הטלפון, או להדביק את הקוד.</div>`; return; }
+  box.innerHTML = `<video id="vid" playsinline muted></video><canvas id="cv" style="display:none"></canvas>`;
+  const v = $("#vid"), cv = $("#cv"), cx = cv.getContext("2d", { willReadFrequently: true });
+  v.srcObject = scanStream; await v.play().catch(() => {});
+  scanTimer = setInterval(() => {
+    if (!v.videoWidth || !window.jsQR) return;
+    cv.width = v.videoWidth; cv.height = v.videoHeight; cx.drawImage(v, 0, 0);
+    const c = jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height);
+    if (c && c.data) { stopScan(); onText(c.data); }
+  }, 250);
+}
+function stopScan() { if (scanTimer) clearInterval(scanTimer); scanTimer = null; if (scanStream) scanStream.getTracks().forEach(t => t.stop()); scanStream = null; }
+
+function showHistory(k) {
+  const r = recs[k] || {}, p = findP(k) || {};
+  let drops = []; try { drops = JSON.parse(r.drl || "[]"); } catch (e) {}
+  let ev = []; try { ev = JSON.parse(r.ev || "[]"); } catch (e) {}
+  let rows = drops.slice().reverse().map(d => `<tr><td>${hm(d[0])}</td><td>${d[1] ? dur(d[1] - d[0]) : "עכשיו"}</td><td>${d[2] === 1 ? "הנגן היה כבוי" : "אין תקשורת"}</td></tr>`).join("");
+  if (!rows) rows = `<tr><td colspan="3">אין ניתוקים אחרונים ✓</td></tr>`;
+  const evRows = ev.slice().reverse().map(e => `<tr><td>${hm(e[0])}</td><td colspan="2">${esc(e[1])}</td></tr>`).join("");
+  modal(`<h2><i class="ti ti-history"></i><span class="grow">${esc(p.name || r.n || "נגן")} – היסטוריה</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2>
+    <div class="kpi"><div><b>${pct(r.up24)}</b><span>זמינות 24 שעות</span></div><div><b>${pct(r.up7)}</b><span>זמינות 7 ימים</span></div><div><b>${r.dr7 == null ? "—" : r.dr7}</b><span>ניתוקים ב-7 ימים</span></div></div>
+    <b>ניתוקים אחרונים</b><table class="hist">${rows}</table>
+    ${evRows ? `<b style="display:block;margin-top:12px">פעולות אחרונות בנגן</b><table class="hist">${evRows}</table>` : ""}
+    ${r.since ? `<div class="details">נמדד מאז ${hm(Number(r.since))}</div>` : ""}`);
+}
+
+// ------------------------------------------------------------------ clicks
+document.addEventListener("click", e => {
+  const t = e.target.closest("button, a, [data-toggle], [data-folder]"); if (!t) return;
+  const card = t.closest("[data-k]"), k = card && card.dataset.k;
+  if (t.matches("[data-act]")) { if (t.disabled) return; return action(k, ACTIONS[+t.dataset.act]); }
+  if (t.matches("[data-hist]")) return showHistory(k);
+  if (t.matches("[data-rename]")) { const p = findP(k); const n = prompt("שם לנגן:", p.name || (recs[k] || {}).n || ""); if (n != null) { p.name = n.trim(); save(); render(); } return; }
+  if (t.matches("[data-recode]")) { const c = prompt("הדביקו את הקוד החדש של הנגן (אחרי \"החלף קישור\"):"); if (!c) return;
+    const n = parseCode(c); if (!n) return toast("הקוד לא תקין"); const p = findP(k); unwatch(p.k); p.k = n.k; save(); rewatch(); render(); return toast("הקוד עודכן"); }
+  if (t.matches("[data-del]")) { const p = findP(k); if (!confirm("להסיר את " + (p.name || "הנגן") + " מהרשימה?")) return;
+    const arr = listOf(k); arr.splice(arr.indexOf(p), 1); save(); rewatch(); render(); return; }
+  if (t.matches("[data-toggle]") && !e.target.closest("button")) { open[k] = !(open[k] != null ? open[k] : status(k).cls === "off"); return render(); }
+  if (t.matches("[data-folder]")) { selFolder = +t.dataset.folder; save(); return render(); }
+  if (t.matches("[data-newfolder]")) { const n = prompt("שם הלקוח:"); if (n && n.trim()) { folders.push({ name: n.trim(), players: [] }); selFolder = folders.length - 1; save(); render(); } return; }
+  if (t.matches("[data-renfolder]")) { const f = folders[selFolder]; const n = prompt("שם הלקוח:", f.name); if (n && n.trim()) { f.name = n.trim(); save(); render(); } return; }
+  if (t.matches("[data-delfolder]")) { const f = folders[selFolder]; if (!confirm("למחוק את " + f.name + " מהדף שלך? (לא משפיע על הלקוח)")) return; folders.splice(selFolder, 1); selFolder = 0; save(); rewatch(); return render(); }
+  if (t.matches("[data-addcode]")) { const p = parseCode($("#codeIn").value); if (!p) return toast("הקוד לא תקין"); addPlayers([p]) ? toast("הנגן נוסף") : toast("הנגן כבר ברשימה"); return; }
+  if (t.matches("[data-scan]")) { modal(`<h2><i class="ti ti-scan"></i><span class="grow">סריקה</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2><div id="scanBox"></div>`);
+    return startScan(x => { const p = parseCode(x); if (p) { addPlayers([p]); toast("הנגן נוסף"); } closeModal(); }); }
+  if (t.matches("[data-copylink]")) { const f = folders[selFolder]; if (!f.players.length) return toast("אין נגנים בתיקייה");
+    navigator.clipboard.writeText(linkFor(f.players)).then(() => toast("הקישור הועתק – רק הנגנים של " + f.name)); return; }
+  if (t.matches("[data-wa]")) { const f = folders[selFolder]; if (!f.players.length) return toast("אין נגנים בתיקייה");
+    const msg = "שלום, זה הקישור לנגנים שלכם – אפשר לראות אם הם מחוברים ולהפעיל מחדש מרחוק:\n" + linkFor(f.players);
+    window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank"); return; }
+});
+$("#addBtn").onclick = () => admin ? (folders.length ? addDialog() : toast("קודם צרו לקוח (תיקייה)")) : addDialog();
+
+// ------------------------------------------------------------------ the address (#admin / #add=...)
+function readHash() {
+  const h = location.hash.slice(1);
+  if (!h) return;
+  if (h === "admin") { admin = true; store.set("sd_admin", true); }
+  else if (h === "customer") { admin = false; store.set("sd_admin", false); }
+  else if (h.indexOf("add=") === 0) {
+    const list = parseAdd(h.slice(4));
+    if (list.length && admin) {
+      if (!folders.length) { folders.push({ name: "לקוח חדש", players: [] }); selFolder = 0; }
+      modal(`<h2><i class="ti ti-folder"></i><span class="grow">לאיזה לקוח להוסיף?</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2>
+        ${folders.map((f, i) => `<div class="fold" data-pick="${i}"><i class="ti ti-folder"></i><span class="grow">${esc(f.name)}</span><span class="n">${f.players.length}</span></div>`).join("")}`);
+      $("#box").querySelectorAll("[data-pick]").forEach(el => el.onclick = () => { selFolder = +el.dataset.pick; addPlayers(list, selFolder); closeModal(); toast("נוסף ל-" + folders[selFolder].name); });
+    } else if (list.length) {
+      const n = addPlayers(list);
+      toast(n ? (n === 1 ? "הנגן נוסף" : n + " נגנים נוספו") : "הנגנים כבר ברשימה");
+    }
+  }
+  history.replaceState(null, "", location.pathname);
+}
+window.addEventListener("hashchange", () => { readHash(); rewatch(); render(); });
+readHash(); rewatch(); render();
+setInterval(render, 15000);                                    // "not connected for N minutes" keeps counting
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>

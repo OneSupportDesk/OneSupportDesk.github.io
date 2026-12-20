@@ -165,8 +165,8 @@ function parseAdd(h) {
   return h.split(",").map(x => { const [k, n] = x.split("~"); return { k: decodeURIComponent(k || ""), name: decodeURIComponent(n || "") }; })
           .filter(p => /^a-[0-9a-z]+_[A-Z0-9]{16}$/.test(p.k));
 }
-function linkFor(list) {
-  return PAGE + "#add=" + list.map(p => p.k + "~" + encodeURIComponent(p.name || "")).join(",");
+function linkFor(list) {                            // the customer's link: exactly these players, customer view
+  return PAGE + "#c=" + list.map(p => p.k + "~" + encodeURIComponent(p.name || "")).join(",");
 }
 function codeFor(k) {
   const raw = (k.slice(2, k.indexOf("_")) + k.slice(k.indexOf("_") + 1)).toUpperCase();
@@ -358,7 +358,7 @@ function render() {
   $("#addTxt").textContent = admin && !inFolder ? "הוסף לקוח" : "הוסף נגן";
   $("#addBtn").querySelector("i").className = "ti " + (admin && !inFolder ? "ti-folder-plus" : "ti-scan");
   $("#addBtn").style.display = admin && !admKey ? "none" : "";
-  $("#topExtra").innerHTML = !admin ? "" : !admKey ? "" : inFolder
+  $("#topExtra").innerHTML = !admin ? (store.get("sd_admin", false) ? `<button class="btn" data-backadm><i class="ti ti-arrow-back-up"></i> חזרה לניהול</button>` : "") : !admKey ? "" : inFolder
     ? `<button class="icon-btn" title="שינוי שם הלקוח" data-renfolder><i class="ti ti-pencil"></i></button>
        <button class="icon-btn" title="מחיקת הלקוח" data-delfolder><i class="ti ti-trash"></i></button>`
     : `<span class="sync" title="${admState === "ok" ? "הרשימה מסונכרנת לכל מכשירי הניהול" : "אין חיבור לסנכרון – השינויים יישלחו כשהחיבור יחזור"}">
@@ -500,6 +500,7 @@ document.addEventListener("click", e => {
   if (t.matches("[data-folder]")) { selFolder = +t.dataset.folder; window.scrollTo(0, 0); return render(); }
   if (t.matches("[data-admlogin]")) return admLogin();
   if (t.matches("[data-admcode]")) return admMenu();
+  if (t.matches("[data-backadm]")) { admin = true; selFolder = -1; rewatch(); admWatch(); return render(); }
   if (t.matches("[data-renfolder]")) { const f = folders[selFolder]; const n = prompt("שם הלקוח:", f.name); if (n && n.trim()) { f.name = n.trim(); save(); render(); } return; }
   if (t.matches("[data-delfolder]")) { const f = folders[selFolder]; if (!confirm("למחוק את " + f.name + " מהדף שלך? (לא משפיע על הלקוח)")) return; folders.splice(selFolder, 1); selFolder = -1; save(); rewatch(); return render(); }
   if (t.matches("[data-copylink]")) { const f = folders[selFolder]; if (!f.players.length) return toast("אין נגנים בתיקייה");
@@ -630,6 +631,14 @@ function readHash() {
     admKeyOf(code).then(k => { if (k !== admKey) { admKey = ""; render(); const i = $("#admIn"); if (i) { i.value = code; admLogin(); } } });
   }
   else if (h === "customer") { admin = false; store.set("sd_admin", false); }
+  else if (h.indexOf("c=") === 0) {                  // a customer's link: shows exactly its players, as the customer sees
+    const list = parseAdd(h.slice(2));
+    if (list.length) {
+      admin = false;                                 // this visit only - a management browser stays management
+      players = list.map(p => ({ k: p.k, name: p.name || "" }));
+      store.set("sd_players", players);
+    }
+  }
   else if (h.indexOf("add=") === 0) {
     const list = parseAdd(h.slice(4));
     if (list.length && admin) {

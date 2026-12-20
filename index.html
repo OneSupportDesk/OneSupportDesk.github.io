@@ -537,10 +537,21 @@ $("#modal").addEventListener("click", e => { if (e.target.id === "modal" || e.ta
 function addDialog() {
   modal(`<h2><i class="ti ti-scan"></i><span class="grow">הוסף נגן</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2>
     <div class="details" style="margin:0 0 10px">הדביקו את הקוד מהנגן (מסך הסוכן ← "קישור ללקוח"), או סרקו את ה-QR</div>
-    <div class="row"><input class="in ltr" id="dlgCode" placeholder="SD-…" style="text-align:right"><button class="btn pri" id="dlgAdd"><i class="ti ti-plus"></i> הוסף</button></div>
+    <div class="row"><input class="in ltr" id="dlgCode" placeholder="קוד צימוד (8 תווים) או SD-…" style="text-align:right"><button class="btn pri" id="dlgAdd"><i class="ti ti-plus"></i> הוסף</button></div>
     <div class="row" style="margin-top:10px"><button class="btn" id="dlgScan"><i class="ti ti-camera"></i> סריקה במצלמה</button></div>
     <div id="scanBox" style="margin-top:10px"></div>`);
-  $("#dlgAdd").onclick = () => { const p = parseCode($("#dlgCode").value); if (!p) return toast(/#c=/.test($("#dlgCode").value) ? "זה הקישור של הלקוח – הזינו את הקוד שמופיע בנגן" : "הקוד לא תקין"); addPlayers([p]) ? toast("הנגן נוסף") : toast("הנגן כבר ברשימה"); closeModal(); };
+  $("#dlgAdd").onclick = async () => {
+    const pc = $("#dlgCode").value.toUpperCase().replace(/[\s-]/g, "");
+    if (/^[A-HJ-NP-Z2-9]{8}$/.test(pc)) {                 // the short pairing code from the player's "קישור ללקוח" window
+      try {
+        const d = await (await fetch(DB + "/pair/" + pc + ".json")).json();
+        if (!d || !d.k || Number(d.t) < serverNow() - 600000) return toast("הקוד לא נמצא או שפג תוקפו – פתחו שוב את החלון בנגן");
+        fetch(DB + "/pair/" + pc + ".json", { method: "DELETE" }).catch(() => {});
+        addPlayers([{ k: d.k, name: "" }]) ? toast("הנגן נוסף") : toast("הנגן כבר ברשימה"); closeModal();
+      } catch (e) { toast("אין חיבור לשרת – נסו שוב"); }
+      return;
+    }
+    const p = parseCode($("#dlgCode").value); if (!p) return toast(/#c=/.test($("#dlgCode").value) ? "זה הקישור של הלקוח – הזינו את הקוד שמופיע בנגן" : "הקוד לא תקין"); addPlayers([p]) ? toast("הנגן נוסף") : toast("הנגן כבר ברשימה"); closeModal(); };
   $("#dlgScan").onclick = () => startScan(t => { const p = parseCode(t); if (p) { addPlayers([p]); toast("הנגן נוסף"); closeModal(); } });
 }
 

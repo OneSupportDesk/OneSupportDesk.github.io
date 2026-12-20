@@ -520,9 +520,8 @@ function addPlayers(list, folderIdx) {
   const arr = admin ? target.players : custCode ? pubList : players;
   let n = 0;
   list.forEach(p => {
-    const id = p.k.split("_")[0];
-    const old = arr.find(x => x.k.split("_")[0] === id);        // the same device with a new link: replace
-    if (old) { if (old.k !== p.k) { old.k = p.k; n++; } if (p.name && !old.name) old.name = p.name; }
+    const old = arr.find(x => x.k === p.k);          // only the very same code is the same player (cloned players share the device id)
+    if (old) { if (p.name && !old.name) { old.name = p.name; n++; } }
     else { arr.push({ k: p.k, name: p.name || "" }); n++; }
   });
   save(); if (!admin && custCode && n) pushPub(); rewatch(); render();
@@ -534,9 +533,11 @@ function modal(html) { $("#box").innerHTML = html; $("#modal").classList.add("sh
 function closeModal() { stopScan(); $("#modal").classList.remove("show"); $("#box").innerHTML = ""; }
 $("#modal").addEventListener("click", e => { if (e.target.id === "modal" || e.target.closest("[data-close]")) closeModal(); });
 
+function dlgName() { const e = $("#dlgName"); return e ? e.value.trim() : ""; }
 function addDialog() {
   modal(`<h2><i class="ti ti-scan"></i><span class="grow">הוסף נגן</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2>
     <div class="details" style="margin:0 0 10px">הדביקו את הקוד מהנגן (מסך הסוכן ← "קישור ללקוח"), או סרקו את ה-QR</div>
+    <div class="row" style="margin-bottom:8px"><input class="in" id="dlgName" placeholder="שם הנגן (למשל: חדר C5)"></div>
     <div class="row"><input class="in ltr" id="dlgCode" placeholder="קוד צימוד (8 תווים) או SD-…" style="text-align:right"><button class="btn pri" id="dlgAdd"><i class="ti ti-plus"></i> הוסף</button></div>
     <div class="row" style="margin-top:10px"><button class="btn" id="dlgScan"><i class="ti ti-camera"></i> סריקה במצלמה</button></div>
     <div id="scanBox" style="margin-top:10px"></div>`);
@@ -547,12 +548,16 @@ function addDialog() {
         const d = await (await fetch(DB + "/pair/" + pc + ".json")).json();
         if (!d || !d.k || Number(d.t) < serverNow() - 600000) return toast("הקוד לא נמצא או שפג תוקפו – פתחו שוב את החלון בנגן");
         fetch(DB + "/pair/" + pc + ".json", { method: "DELETE" }).catch(() => {});
-        addPlayers([{ k: d.k, name: "" }]) ? toast("הנגן נוסף") : toast("הנגן כבר ברשימה"); closeModal();
+        addPlayers([{ k: d.k, name: dlgName() }]) ? toast("הנגן נוסף") : toast("הנגן כבר ברשימה"); closeModal();
       } catch (e) { toast("אין חיבור לשרת – נסו שוב"); }
       return;
     }
-    const p = parseCode($("#dlgCode").value); if (!p) return toast(/#c=/.test($("#dlgCode").value) ? "זה הקישור של הלקוח – הזינו את הקוד שמופיע בנגן" : "הקוד לא תקין"); addPlayers([p]) ? toast("הנגן נוסף") : toast("הנגן כבר ברשימה"); closeModal(); };
-  $("#dlgScan").onclick = () => startScan(t => { const p = parseCode(t); if (p) { addPlayers([p]); toast("הנגן נוסף"); closeModal(); } });
+    const p = parseCode($("#dlgCode").value); if (p && dlgName()) p.name = dlgName(); if (!p) return toast(/#c=/.test($("#dlgCode").value) ? "זה הקישור של הלקוח – הזינו את הקוד שמופיע בנגן" : "הקוד לא תקין"); addPlayers([p]) ? toast("הנגן נוסף") : toast("הנגן כבר ברשימה"); closeModal(); };
+  $("#dlgScan").onclick = () => { const nm = dlgName();              // the scan opens its own window: keep the name
+    const got = t => { const p = parseCode(t);
+      if (!p) { toast(/#c=/.test(t) ? "זה הקישור של הלקוח – סרקו את ה-QR שבנגן" : "זה לא QR של נגן – נסו שוב"); return setTimeout(() => startScan(got), 1200); }
+      if (nm) p.name = nm; addPlayers([p]) ? toast("הנגן נוסף") : toast("הנגן כבר ברשימה"); closeModal(); };
+    startScan(got); };
 }
 
 let scanStream = null, scanTimer = null;
@@ -659,7 +664,7 @@ function mergeFolders(a, b) {                       // b into a: same customer n
   b.forEach(f => {
     const t = a.find(x => x.name === f.name);
     if (!t) { a.push(JSON.parse(JSON.stringify(f))); return; }
-    f.players.forEach(p => { const id = p.k.split("_")[0]; if (!t.players.some(x => x.k.split("_")[0] === id)) t.players.push(p); });
+    f.players.forEach(p => { if (!t.players.some(x => x.k === p.k)) t.players.push(p); });
   });
   return a;
 }
@@ -681,6 +686,8 @@ async function admLogin() {
     admKey = key; store.set("sd_adm", key);
     save(true); await putAdm(); rewatch(); admWatch(); render();
     toast(d ? "נכנסת לניהול" : "הניהול נוצר");
+    if (pendingAdd) { const l = pendingAdd; pendingAdd = null;     // the QR that was scanned before the login
+      history.replaceState(null, "", "#add=" + l.map(x => encodeURIComponent(x.k) + "~" + encodeURIComponent(x.name || "")).join(",")); readHash(); }
   } catch (e) { err.textContent = "אין חיבור לשרת – נסו שוב"; }
 }
 function admWatch() {
@@ -754,6 +761,7 @@ function admMenu() {
 
 
 // ------------------------------------------------------------------ the address (#admin / #add=...)
+let pendingAdd = null;                               // players from a QR that came before the management login
 function readHash() {
   const h = location.hash.slice(1);
   if (!h) return;
@@ -778,8 +786,9 @@ function readHash() {
   }
   else if (h.indexOf("add=") === 0) {
     const list = parseAdd(h.slice(4));
+    if (list.length && !admin && !custCode) admin = true;    // a QR scanned with the phone's camera: that's the management's job
     if (list.length && admin) {
-      if (!admKey) { toast("קודם היכנסו לניהול"); history.replaceState(null, "", location.pathname); return; }
+      if (!admKey) { pendingAdd = list; toast("היכנסו לניהול – הנגן יתווסף אחרי הכניסה"); history.replaceState(null, "", location.pathname); return; }
       if (!folders.length) { folders.push({ name: "לקוח חדש", players: [] }); }
       modal(`<h2><i class="ti ti-folder"></i><span class="grow">לאיזה לקוח להוסיף?</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2>
         ${folders.map((f, i) => `<div class="fold" data-pick="${i}"><i class="ti ti-folder"></i><span class="grow">${esc(f.name)}</span><span class="n">${f.players.length}</span></div>`).join("")}`);

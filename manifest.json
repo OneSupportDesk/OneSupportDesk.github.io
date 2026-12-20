@@ -1,0 +1,3 @@
+{"name":"הנגנים שלי","short_name":"נגנים","start_url":"./","display":"standalone","dir":"rtl","lang":"he",
+ "background_color":"#f4f6fa","theme_color":"#2563eb",
+ "icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}

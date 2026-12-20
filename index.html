@@ -20,7 +20,8 @@ button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
 .wrap{max-width:1100px;margin:0 auto;padding:16px 14px 60px}
 .top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
 .logo{width:42px;height:42px;border-radius:12px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:23px;flex:none}
-.top h1{font-size:21px;margin:0;font-weight:700}
+.top h1{font-size:21px;margin:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .grow{min-width:0}
 .top .sub{color:var(--sub);font-size:13px}
 .grow{flex:1}
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #d1d5db;background:#fff;border-radius:999px;padding:7px 14px;font-weight:500;font-size:14px;white-space:nowrap}
@@ -136,6 +137,7 @@ function setManifest() { const l = document.querySelector('link[rel="manifest"]'
 let players = store.get("sd_players", []);          // customer: [{k, name}]
 let folders = store.get("sd_folders", []);          // admin: [{name, players: [{k, name}]}]
 let selFolder = -1;                                 // admin: -1 = the customers' home screen
+let masterKey = store.get("sd_master", "");        // the master code's place (only on the owner's devices): a full copy + the regular code's place
 let admKey = store.get("sd_adm", "");               // admin: the sync place (from the management code)
 let admT = store.get("sd_adm_t", 0);                // server time of the last synced copy
 let admState = "";                                  // "", "ok", "off", "err"
@@ -725,13 +727,15 @@ function mergeFolders(a, b) {                       // b into a: same customer n
 }
 async function admLogin() {
   const i = $("#admIn"), err = $("#admErr"), code = (i.value || "").trim();
-  if (code.length < 8) { err.textContent = "הקוד צריך להיות לפחות 8 תווים"; return; }
+  if (code.length < 4) { err.textContent = "הקוד קצר מדי"; return; }
   err.textContent = "בודק…";
   try {
     const key = await admKeyOf(code);
     const r = await fetch(DB + "/adm/" + key + ".json");
     if (!r.ok) throw new Error(r.status);
     const d = await r.json();
+    if (d && d.rk) return masterLogin(key, d);        // the master code
+    if (!d && code.length < 8) { err.textContent = "הקוד לא נכון"; return; }
     if (!d) {
       if (!confirm("עוד אין ניהול עם הקוד הזה.\nליצור ניהול חדש עם הקוד הזה? (שמרו אותו – הוא ישמש בכל מכשירי הניהול)")) { err.textContent = ""; return; }
     } else {
@@ -745,6 +749,38 @@ async function admLogin() {
       history.replaceState(null, "", "#add=" + l.map(x => encodeURIComponent(x.k) + "~" + encodeURIComponent(x.name || "")).join(",")); readHash(); }
   } catch (e) { err.textContent = "אין חיבור לשרת – נסו שוב"; }
 }
+// ------------------------------------------------------------------ the master code (always gets in, also after the regular code was changed)
+async function mirrorMaster() {                    // on the owner's devices: every change also goes to the master's copy
+  if (!masterKey || !admKey) return;
+  try { await fetch(DB + "/adm/" + masterKey + ".json", { method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ v: JSON.stringify(folders), rk: admKey, t: { ".sv": "timestamp" } }) }); } catch (e) {}
+}
+async function masterLogin(mk, d) {
+  masterKey = mk; store.set("sd_master", mk);
+  let reg = null;
+  try { reg = await (await fetch(DB + "/adm/" + d.rk + ".json")).json(); } catch (e) {}
+  if (reg && typeof reg.v === "string") {            // the regular list is there: work on it as usual
+    admKey = d.rk; store.set("sd_adm", admKey);
+    try { folders = JSON.parse(reg.v); } catch (e) {}
+    admT = Number(reg.t) || 0; store.set("sd_adm_t", admT);
+    save(true); rewatch(); admWatch(); render(); toast("נכנסת עם קוד המאסטר");
+    return;
+  }
+  try { folders = JSON.parse(d.v || "[]"); } catch (e) { folders = []; }   // the regular code was changed / deleted: take the copy back
+  admKey = ""; store.set("sd_adm", ""); save(true); render();
+  await masterNewCode("הקוד הרגיל הוחלף או נמחק. קבעו קוד רגיל חדש (לפחות 8 תווים) – כל מי שבניהול יצטרך אותו:");
+}
+async function masterNewCode(msg) {
+  let c = prompt(msg || "קוד רגיל חדש (לפחות 8 תווים):");
+  while (c != null && c.trim().length < 8) c = prompt("לפחות 8 תווים. קוד רגיל חדש:");
+  if (c == null) return false;
+  const key = await admKeyOf(c.trim()), old = admKey;
+  if (!(await putAdm(key))) { toast("לא הצליח – בדקו את החיבור"); return false; }
+  admKey = key; store.set("sd_adm", key); await mirrorMaster(); admWatch(); rewatch(); render();
+  if (old && old !== key) fetch(DB + "/adm/" + old + ".json", { method: "DELETE" }).catch(() => {});
+  toast("הקוד הרגיל הוחלף");
+  return true;
+}
 function admWatch() {
   if (admStream) { admStream.close(); admStream = null; }
   if (!admin || !admKey) return;
@@ -755,6 +791,7 @@ function admWatch() {
     admState = "ok";
     const v = d.path === "/" ? d.data : null;
     if (d.path === "/" && v === null) {                 // the code was changed (or the list deleted) on another device
+      if (masterKey) { es.close(); admStream = null; fetch(DB + "/adm/" + masterKey + ".json").then(r => r.json()).then(m => m && masterLogin(masterKey, m)).catch(() => {}); return; }
       admKey = ""; store.set("sd_adm", ""); es.close(); admStream = null;
       toast("קוד הניהול הוחלף – הזינו את הקוד החדש"); return render();
     }
@@ -762,6 +799,7 @@ function admWatch() {
       admT = Number(v.t); store.set("sd_adm_t", admT);
       try { folders = JSON.parse(v.v); } catch (x) {}
       if (ensureIds()) { save(); } else save(true);   // a customer without its permanent link: made and saved now
+      mirrorMaster();
       rewatch();
     }
     render();
@@ -779,6 +817,7 @@ async function putAdm(key) {                  // the whole list, stamped with th
     if (!r.ok) throw new Error(r.status);
     const back = await r.json();
     admT = Number(back.t) || admT; store.set("sd_adm_t", admT);
+    if (!key) mirrorMaster();
     admState = "ok";
     return true;
   } catch (e) { admState = "off"; return false; }
@@ -796,21 +835,30 @@ function admMenu() {
       <button class="btn pri" id="doNew"><i class="ti ti-check"></i> החלף קוד</button></div>
     <div class="err" id="newErr"></div>
     <div class="row" style="margin-top:14px"><button class="btn" id="doOut"><i class="ti ti-logout"></i> יציאה מהניהול במכשיר הזה</button></div>`);
-  $("#doNew").onclick = async () => {
+  if (!masterKey) {                                  // without the master code no one changes the regular code
+    const nb = $("#doNew").closest(".row"); nb.innerHTML = `<input class="in" id="mCode" type="password" autocomplete="new-password" placeholder="קוד מאסטר (רק לבעלים)">
+      <button class="btn" id="doMaster"><i class="ti ti-shield-lock"></i> הגדר קוד מאסטר</button>`;
+    $("#box .details").textContent = "קוד מאסטר: תמיד נכנס, גם אם מישהו החליף את הקוד הרגיל. את הקוד הרגיל אפשר להחליף רק אחרי כניסה עם קוד המאסטר.";
+    $("#doMaster").onclick = async () => {
+      const c = $("#mCode").value.trim(); if (c.length < 4) { $("#newErr").textContent = "לפחות 4 תווים"; return; }
+      const mk = await admKeyOf(c); if (mk === admKey) { $("#newErr").textContent = "קוד המאסטר חייב להיות שונה מהקוד הרגיל"; return; }
+      masterKey = mk; store.set("sd_master", mk); await mirrorMaster(); closeModal(); toast("קוד המאסטר הוגדר במכשיר הזה"); render();
+    };
+  } else $("#doNew").onclick = async () => {
     const c = $("#newCode").value.trim();
     if (c.length < 8) { $("#newErr").textContent = "לפחות 8 תווים"; return; }
     if (!confirm("להחליף את קוד הניהול?")) return;
     try {
       const key = await admKeyOf(c), old = admKey;
       if (!(await putAdm(key))) throw new Error("put");
-      admKey = key; store.set("sd_adm", key); admWatch();
+      admKey = key; store.set("sd_adm", key); await mirrorMaster(); admWatch();
       await fetch(DB + "/adm/" + old + ".json", { method: "DELETE" });
       closeModal(); toast("הקוד הוחלף");
     } catch (e) { $("#newErr").textContent = "לא הצליח – בדקו את החיבור"; }
   };
   $("#doOut").onclick = () => {
     if (!confirm("לצאת מהניהול במכשיר הזה? (הרשימה נשארת בשרת)")) return;
-    admKey = ""; store.set("sd_adm", ""); folders = []; save(true); admWatch(); rewatch(); closeModal(); render();
+    admKey = ""; store.set("sd_adm", ""); masterKey = ""; store.set("sd_master", ""); folders = []; save(true); admWatch(); rewatch(); closeModal(); render();
   };
 }
 

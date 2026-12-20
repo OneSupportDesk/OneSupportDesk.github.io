@@ -145,7 +145,39 @@ const wasOn = {};
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("show"), 2600); }
-function save(local) { store.set("sd_players", players); store.set("sd_folders", folders); if (admin && !local) pushAdm(); }
+function save(local) { if (admin) ensureIds(); store.set("sd_players", players); store.set("sd_folders", folders); if (admin && !local) pushAdm(); }
+// every customer has its own permanent link code; its players are published at /pub/<code> for the customer's page
+function rid() { const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", b = crypto.getRandomValues(new Uint8Array(10)); return [...b].map(x => a[x % a.length]).join(""); }
+function ensureIds() { folders.forEach(f => { if (!f.id) f.id = rid(); }); }
+const pubSent = {};
+function publishAll() {
+  folders.forEach(f => {
+    const v = JSON.stringify(f.players.map(p => ({ k: p.k, name: p.name || "" })));
+    if (pubSent[f.id] === v) return;
+    fetch(DB + "/pub/" + f.id + ".json", { method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ v, t: { ".sv": "timestamp" } }) }).then(r => { if (r.ok) pubSent[f.id] = v; }).catch(() => {});
+  });
+}
+function unpublish(id) { if (id) fetch(DB + "/pub/" + id + ".json", { method: "DELETE" }).catch(() => {}); }
+// the customer's side: the list from the link + players the customer added himself
+let custCode = store.get("sd_cust", ""), pubList = [], pubStream = null;
+const names = store.get("sd_names", {}), hidden = store.get("sd_hide", []);
+function custList() {
+  const out = pubList.filter(p => hidden.indexOf(p.k) < 0).map(p => ({ k: p.k, name: names[p.k] != null ? names[p.k] : p.name, pub: true }));
+  players.forEach(p => { if (!out.some(x => x.k === p.k)) out.push(p); });
+  return out;
+}
+function watchPub() {
+  if (pubStream) { pubStream.close(); pubStream = null; }
+  if (admin || !custCode) return;
+  pubStream = new EventSource(DB + "/pub/" + custCode + ".json");
+  const on = e => { let d; try { d = JSON.parse(e.data); } catch (x) { return; }
+    if (!d || d.path !== "/") return;
+    try { pubList = d.data && d.data.v ? JSON.parse(d.data.v) : []; } catch (x) { pubList = []; }
+    if (!d.data) toast("הקישור הוחלף – בקשו קישור חדש");
+    rewatch(); render(); };
+  pubStream.addEventListener("put", on); pubStream.addEventListener("patch", on);
+}
 function serverNow() { return Date.now() + (skew || 0); }
 
 // ------------------------------------------------------------------ codes and links
@@ -165,7 +197,8 @@ function parseAdd(h) {
   return h.split(",").map(x => { const [k, n] = x.split("~"); return { k: decodeURIComponent(k || ""), name: decodeURIComponent(n || "") }; })
           .filter(p => /^a-[0-9a-z]+_[A-Z0-9]{16}$/.test(p.k));
 }
-function linkFor(list) {                            // the customer's link: exactly these players, customer view
+function linkFor(f) { return PAGE + "#c=" + f.id; } // the customer's permanent link
+function linkForList(list) {
   return PAGE + "#c=" + list.map(p => p.k + "~" + encodeURIComponent(p.name || "")).join(",");
 }
 function codeFor(k) {
@@ -211,7 +244,7 @@ function unwatch(k) { if (streams[k]) { streams[k].close(); delete streams[k]; }
 setInterval(() => { Object.keys(streams).forEach(k => { if (seen[k] && Date.now() - seen[k] > 75000) { unwatch(k); watch(k); } }); }, 15000);
 document.addEventListener("visibilitychange", () => { Object.keys(offSince).forEach(k => delete offSince[k]);
   if (!document.hidden) Object.keys(streams).forEach(k => { if (seen[k] && Date.now() - seen[k] > 45000) { unwatch(k); watch(k); } }); });
-function allPlayers() { return admin ? folders.flatMap(f => f.players) : players; }
+function allPlayers() { return admin ? folders.flatMap(f => f.players) : custList(); }
 function rewatch() {
   const want = new Set(allPlayers().map(p => p.k));
   Object.keys(streams).forEach(k => { if (!want.has(k)) unwatch(k); });
@@ -365,12 +398,12 @@ function render() {
          <i class="ti ti-${admState === "ok" ? "cloud-check" : "cloud-off"}"></i>${admState === "ok" ? "מסונכרן" : "לא מסונכרן"}</span>
        <button class="icon-btn" title="קוד הניהול" data-admcode><i class="ti ti-key"></i></button>`;
   if (admin) return renderAdmin();
-  if (!players.length) {
+  if (!custList().length) {
     $("#main").innerHTML = `<div class="card empty"><i class="ti ti-device-tv"></i><b>עוד אין נגנים</b><br>
       סרקו את קוד ה-QR שבנגן, או לחצו "הוסף נגן" והדביקו את הקוד</div>`;
     return;
   }
-  $("#main").innerHTML = sorted(players).map(p => playerCard(p, "customer")).join("");
+  $("#main").innerHTML = sorted(custList()).map(p => playerCard(p, "customer")).join("");
 }
 
 function renderLogin() {
@@ -414,7 +447,9 @@ function renderAdmin() {
   }
   let html = `<div class="card"><div class="row"><span class="grow details" style="margin:0">${f.players.length} נגנים</span>
       <button class="btn" data-copylink><i class="ti ti-copy"></i> העתק קישור</button>
-      <button class="btn" data-wa><i class="ti ti-brand-whatsapp"></i> שלח קישור ללקוח</button></div></div>`;
+      <button class="btn" data-wa><i class="ti ti-brand-whatsapp"></i> שלח קישור ללקוח</button>
+      <button class="icon-btn" title="החלפת הקישור של הלקוח" data-newlink><i class="ti ti-refresh"></i></button></div>
+      <div class="details ltr" style="text-align:right;margin-top:6px">${esc(linkFor(f))}</div></div>`;
   html += f.players.length ? sorted(f.players).map(p => playerCard(p, "admin")).join("")
                            : `<div class="card empty pl"><i class="ti ti-qrcode"></i>לחצו "הוסף נגן" – סריקה או הדבקת קוד מהנגן</div>`;
   $("#main").innerHTML = html;
@@ -491,22 +526,28 @@ document.addEventListener("click", e => {
   const card = t.closest("[data-k]"), k = card && card.dataset.k;
   if (t.matches("[data-act]")) { if (t.disabled) return; return action(k, ACTIONS[+t.dataset.act]); }
   if (t.matches("[data-hist]")) return showHistory(k);
-  if (t.matches("[data-rename]")) { const p = findP(k); const n = prompt("שם לנגן:", p.name || (recs[k] || {}).n || ""); if (n != null) { p.name = n.trim(); save(); render(); } return; }
+  if (t.matches("[data-rename]")) { const p = findP(k); const n = prompt("שם לנגן:", p.name || (recs[k] || {}).n || ""); if (n == null) return;
+    if (p.pub) { names[k] = n.trim(); store.set("sd_names", names); } else p.name = n.trim();
+    save(); return render(); }
   if (t.matches("[data-recode]")) { const c = prompt("הדביקו את הקוד החדש של הנגן (אחרי \"החלף קישור\"):"); if (!c) return;
     const n = parseCode(c); if (!n) return toast("הקוד לא תקין"); const p = findP(k); unwatch(p.k); p.k = n.k; save(); rewatch(); render(); return toast("הקוד עודכן"); }
   if (t.matches("[data-del]")) { const p = findP(k); if (!confirm("להסיר את " + (p.name || "הנגן") + " מהרשימה?")) return;
+    if (p.pub) { hidden.push(k); store.set("sd_hide", hidden); rewatch(); return render(); }
     const arr = listOf(k); arr.splice(arr.indexOf(p), 1); save(); rewatch(); render(); return; }
   if (t.matches("[data-toggle]") && !e.target.closest("button")) { open[k] = !(open[k] != null ? open[k] : status(k).cls === "off"); return render(); }
   if (t.matches("[data-folder]")) { selFolder = +t.dataset.folder; window.scrollTo(0, 0); return render(); }
   if (t.matches("[data-admlogin]")) return admLogin();
   if (t.matches("[data-admcode]")) return admMenu();
-  if (t.matches("[data-backadm]")) { admin = true; selFolder = -1; rewatch(); admWatch(); return render(); }
+  if (t.matches("[data-backadm]")) { if (pubStream) { pubStream.close(); pubStream = null; } admin = true; selFolder = -1; rewatch(); admWatch(); return render(); }
   if (t.matches("[data-renfolder]")) { const f = folders[selFolder]; const n = prompt("שם הלקוח:", f.name); if (n && n.trim()) { f.name = n.trim(); save(); render(); } return; }
-  if (t.matches("[data-delfolder]")) { const f = folders[selFolder]; if (!confirm("למחוק את " + f.name + " מהדף שלך? (לא משפיע על הלקוח)")) return; folders.splice(selFolder, 1); selFolder = -1; save(); rewatch(); return render(); }
+  if (t.matches("[data-delfolder]")) { const f = folders[selFolder]; if (!confirm("למחוק את " + f.name + " מהדף שלך? (לא משפיע על הלקוח)")) return; unpublish(f.id); folders.splice(selFolder, 1); selFolder = -1; save(); rewatch(); return render(); }
+  if (t.matches("[data-newlink]")) { const f = folders[selFolder];
+    if (!confirm("להחליף את הקישור של " + f.name + "? הקישור הישן יפסיק לעבוד.")) return;
+    unpublish(f.id); delete pubSent[f.id]; f.id = rid(); save(); render(); return toast("נוצר קישור חדש"); }
   if (t.matches("[data-copylink]")) { const f = folders[selFolder]; if (!f.players.length) return toast("אין נגנים בתיקייה");
-    navigator.clipboard.writeText(linkFor(f.players)).then(() => toast("הקישור הועתק – רק הנגנים של " + f.name)); return; }
+    navigator.clipboard.writeText(linkFor(f)).then(() => toast("הקישור הועתק – רק הנגנים של " + f.name)); return; }
   if (t.matches("[data-wa]")) { const f = folders[selFolder]; if (!f.players.length) return toast("אין נגנים בתיקייה");
-    const msg = "שלום, זה הקישור לנגנים שלכם – אפשר לראות אם הם מחוברים ולהפעיל מחדש מרחוק:\n" + linkFor(f.players);
+    const msg = "שלום, זה הקישור לנגנים שלכם – אפשר לראות אם הם מחוברים ולהפעיל מחדש מרחוק:\n" + linkFor(f);
     window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank"); return; }
 });
 $("#addBtn").onclick = () => {
@@ -592,7 +633,7 @@ async function putAdm(key) {                  // the whole list, stamped with th
 function pushAdm() {
   if (!admKey) return;
   clearTimeout(pushTimer);
-  pushTimer = setTimeout(async () => { if (!(await putAdm())) pushTimer = setTimeout(pushAdm, 20000); render(); }, 400);
+  pushTimer = setTimeout(async () => { if (!(await putAdm())) pushTimer = setTimeout(pushAdm, 20000); publishAll(); render(); }, 400);
 }
 function admMenu() {
   modal(`<h2><i class="ti ti-key"></i><span class="grow">קוד הניהול</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2>
@@ -631,7 +672,11 @@ function readHash() {
     admKeyOf(code).then(k => { if (k !== admKey) { admKey = ""; render(); const i = $("#admIn"); if (i) { i.value = code; admLogin(); } } });
   }
   else if (h === "customer") { admin = false; store.set("sd_admin", false); }
-  else if (h.indexOf("c=") === 0) {                  // a customer's link: shows exactly its players, as the customer sees
+  else if (/^c=[A-Z0-9]{10}$/.test(h)) {             // the customer's permanent link: its list comes from the server
+    admin = false;                                   // this visit only - a management browser stays management
+    if (custCode !== h.slice(2)) { custCode = h.slice(2); store.set("sd_cust", custCode); players = []; store.set("sd_players", players); }
+  }
+  else if (h.indexOf("c=") === 0) {                  // (an older link: the players' keys themselves)
     const list = parseAdd(h.slice(2));
     if (list.length) {
       admin = false;                                 // this visit only - a management browser stays management
@@ -654,8 +699,9 @@ function readHash() {
   }
   history.replaceState(null, "", location.pathname);
 }
-window.addEventListener("hashchange", () => { readHash(); rewatch(); admWatch(); render(); });
-readHash(); rewatch(); admWatch(); render();
+window.addEventListener("hashchange", () => { readHash(); watchPub(); rewatch(); admWatch(); render(); });
+readHash(); watchPub(); rewatch(); admWatch(); render();
+if (admin && admKey) { ensureIds(); publishAll(); }
 setInterval(render, 15000);                                    // "not connected for N minutes" keeps counting
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>

@@ -80,15 +80,31 @@ video,canvas.scan{width:100%;border-radius:12px;background:#000}
 .shot{width:100%;border-radius:12px;border:1px solid var(--line)}
 .done{color:var(--ok);font-size:12px}
 .foot{text-align:center;color:var(--sub);font-size:12px;margin-top:26px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.cust{display:flex;align-items:center;gap:12px;cursor:pointer;text-align:right;width:100%}
+.cust:hover{border-color:#c7d2fe;background:#fbfcff}
+.cust.bad{border-color:#fca5a5}
+.cust .ic{width:42px;height:42px;border-radius:12px;background:var(--soft);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:22px;flex:none}
+.cust .cnt{font-size:13px;color:var(--sub);display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px}
+.cust .cnt .dot{width:9px;height:9px;box-shadow:none}
+.cust .cnt .b{color:var(--bad);font-weight:500}
+.back{width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;flex:none}
+.back:hover{background:#f3f4f6}
+.sync{font-size:12px;color:var(--sub);display:inline-flex;align-items:center;gap:4px}
+.login{max-width:420px;margin:30px auto;text-align:center}
+.login i.big{font-size:46px;color:var(--accent)}
+.err{color:var(--bad);font-size:13px;min-height:18px;margin-top:6px}
 .badge{font-size:12px;background:var(--soft);color:var(--accent);border-radius:999px;padding:2px 9px}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="top">
-    <div class="logo"><i class="ti ti-device-tv"></i></div>
+    <button class="back" id="backBtn" aria-label="חזרה ללקוחות" style="display:none"><i class="ti ti-arrow-right"></i></button>
+    <div class="logo" id="logo"><i class="ti ti-device-tv"></i></div>
     <div class="grow"><h1 id="title">הנגנים שלי</h1><div class="sub" id="summary"></div></div>
-    <button class="btn pri" id="addBtn"><i class="ti ti-scan"></i> הוסף נגן</button>
+    <span id="topExtra" class="row"></span>
+    <button class="btn pri" id="addBtn"><i class="ti ti-scan"></i> <span id="addTxt">הוסף נגן</span></button>
   </div>
   <div id="main"></div>
   <div class="foot">SupportDesk · מוקד תמיכה</div>
@@ -113,7 +129,13 @@ const store = {
 let admin = store.get("sd_admin", false);
 let players = store.get("sd_players", []);          // customer: [{k, name}]
 let folders = store.get("sd_folders", []);          // admin: [{name, players: [{k, name}]}]
-let selFolder = store.get("sd_sel", 0);
+let selFolder = -1;                                 // admin: -1 = the customers' home screen
+let admKey = store.get("sd_adm", "");               // admin: the sync place (from the management code)
+let admT = store.get("sd_adm_t", 0);                // server time of the last synced copy
+let admState = "";                                  // "", "ok", "off", "err"
+let skew = null;                                    // server clock - this device's clock (ms)
+const seen = {};                                    // k -> last time the stream sent anything
+const offSince = {};
 const recs = {};                                    // k -> the device's last record
 const streams = {};                                 // k -> EventSource
 const open = {};                                    // k -> expanded
@@ -123,7 +145,8 @@ const wasOn = {};
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("show"), 2600); }
-function save() { store.set("sd_players", players); store.set("sd_folders", folders); store.set("sd_sel", selFolder); }
+function save(local) { store.set("sd_players", players); store.set("sd_folders", folders); if (admin && !local) pushAdm(); }
+function serverNow() { return Date.now() + (skew || 0); }
 
 // ------------------------------------------------------------------ codes and links
 // "SD-5369-27A1-CA81-AA03-K7Q2-M9XW-PT4B-N8CD" (from the player) -> "a-536927a1ca81aa03_K7Q2M9XWPT4BN8CD"
@@ -155,9 +178,19 @@ function watch(k) {
   if (streams[k]) return;
   const es = new EventSource(DB + "/hb/" + k + ".json");
   streams[k] = es;
+  let first = true;                                  // the first event after (re)connecting is the stored copy
+  es.onopen = () => { first = true; };
+  es.addEventListener("keep-alive", () => { seen[k] = Date.now(); });
   const onEv = (kind) => (e) => {
     let d; try { d = JSON.parse(e.data); } catch (x) { return; }
+    seen[k] = Date.now();
     if (!d) return;
+    const live = !first; first = false;
+    const nt = d.path === "/" ? d.data && d.data.t : (d.path === "/t" ? d.data : d.data && d.data.t);
+    if (live && nt) {                                // a live report: its time is the server's "now" (minus the trip)
+      const s = Number(nt) - Date.now();
+      skew = (skew == null || s > skew) ? s : Math.max(s, skew - 500);   // the fastest trip = the closest estimate
+    }
     if (d.path === "/") recs[k] = kind === "put" ? (d.data || null) : Object.assign(recs[k] || {}, d.data || {});
     else {
       const key = d.path.replace(/^\//, "").split("/")[0];
@@ -173,7 +206,11 @@ function watch(k) {
   es.addEventListener("cancel", () => { recs[k] = { denied: true }; render(); });
   es.addEventListener("auth_revoked", () => { recs[k] = { denied: true }; render(); });
 }
-function unwatch(k) { if (streams[k]) { streams[k].close(); delete streams[k]; } }
+function unwatch(k) { if (streams[k]) { streams[k].close(); delete streams[k]; } delete seen[k]; }
+// a stream that went quiet (phone asleep, browser in the background, network change): reconnect it
+setInterval(() => { Object.keys(streams).forEach(k => { if (seen[k] && Date.now() - seen[k] > 75000) { unwatch(k); watch(k); } }); }, 15000);
+document.addEventListener("visibilitychange", () => { Object.keys(offSince).forEach(k => delete offSince[k]);
+  if (!document.hidden) Object.keys(streams).forEach(k => { if (seen[k] && Date.now() - seen[k] > 45000) { unwatch(k); watch(k); } }); });
 function allPlayers() { return admin ? folders.flatMap(f => f.players) : players; }
 function rewatch() {
   const want = new Set(allPlayers().map(p => p.k));
@@ -187,8 +224,9 @@ function status(k) {
   if (r.denied || r.gone || r.x === "moved") return { cls: "dis", text: "אין גישה – הקישור הוחלף או הוסר" };
   if (r.x === 1) return { cls: "dis", text: "הסוכן כובה בנגן" };
   if (r.mon === false) return { cls: "dis", text: "ניטור מושבת" };
-  const t = Number(r.t) || 0, age = Date.now() - t;
+  const t = Number(r.t) || 0, age = serverNow() - t;
   if (age < OFF_MS) return { cls: "on", text: "מחובר" };
+  if (!seen[k] || Date.now() - seen[k] > 75000) return { cls: "wait", text: "בודק…" };   // our own connection is stale
   return { cls: "off", text: "לא מחובר מ-" + hm(t) + " (" + dur(age) + ")" };
 }
 function hm(t) { const d = new Date(t), now = new Date(); const s = d.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
@@ -202,11 +240,12 @@ function beep() { try { const a = new (window.AudioContext || window.webkitAudio
 function notifyChanges() {
   allPlayers().forEach(p => {
     const s = status(p.k).cls;
-    if (wasOn[p.k] === true && s === "off") {
+    if (s === "off") { if (!offSince[p.k]) offSince[p.k] = Date.now(); } else delete offSince[p.k];
+    if (wasOn[p.k] === true && s === "off" && !document.hidden && Date.now() - offSince[p.k] >= 30000) {
       beep();
       try { if (Notification.permission === "granted") new Notification("נגן לא מחובר", { body: (p.name || "נגן") + " – לא מחובר", icon: "icon.svg" }); } catch (e) {}
     }
-    if (s === "on") wasOn[p.k] = true; else if (s === "off") wasOn[p.k] = false;
+    if (s === "on") wasOn[p.k] = true; else if (s === "off" && Date.now() - offSince[p.k] >= 30000) wasOn[p.k] = false;
   });
 }
 document.addEventListener("click", () => { try { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); } catch (e) {} }, { once: true });
@@ -214,10 +253,10 @@ document.addEventListener("click", () => { try { if (window.Notification && Noti
 // ------------------------------------------------------------------ commands
 const ACTIONS = [
   { do: "reboot", icon: "ti-refresh", label: "הפעלה מחדש", ask: "להפעיל מחדש את הנגן?" },
-  { do: "apprestart", icon: "ti-reload", label: "האפליקציה מחדש", app: true },
-  { do: "app", icon: "ti-app-window", label: "פתיחת האפליקציה", app: true },
+  { do: "apprestart", icon: "ti-reload", label: "הפעל מחדש את האפליקציה", app: true },
+  { do: "app", icon: "ti-app-window", label: "הבא לחזית", app: true },
   { do: "shot", icon: "ti-camera", label: "צילום מסך" },
-  { do: "anydesk", icon: "ti-device-desktop-share", label: "AnyDesk מחדש" },
+  { do: "anydesk", icon: "ti-device-desktop-share", label: "הפעל AnyDesk מחדש" },
 ];
 async function send(k, what) {
   const id = "w" + Date.now();
@@ -307,11 +346,24 @@ function sorted(list) {
 
 function render() {
   notifyChanges();
-  const list = allPlayers();
+  const inFolder = admin && admKey && folders[selFolder];
+  const list = inFolder ? folders[selFolder].players : allPlayers();
   const off = list.filter(p => status(p.k).cls === "off").length, on = list.filter(p => status(p.k).cls === "on").length;
+  const offAll = allPlayers().filter(p => status(p.k).cls === "off").length;
   $("#summary").textContent = list.length ? `${on} מחוברים${off ? " · " + off + " לא מחוברים" : ""}` : "";
-  document.title = (off ? "(" + off + ") " : "") + (admin ? "ניהול נגנים" : "הנגנים שלי");
-  $("#title").textContent = admin ? "ניהול נגנים" : "הנגנים שלי";
+  document.title = (offAll ? "(" + offAll + ") " : "") + (admin ? "ניהול נגנים" : "הנגנים שלי");
+  $("#title").textContent = inFolder ? folders[selFolder].name : (admin ? "ניהול נגנים" : "הנגנים שלי");
+  $("#backBtn").style.display = inFolder ? "" : "none";
+  $("#logo").style.display = inFolder ? "none" : "";
+  $("#addTxt").textContent = admin && !inFolder ? "הוסף לקוח" : "הוסף נגן";
+  $("#addBtn").querySelector("i").className = "ti " + (admin && !inFolder ? "ti-folder-plus" : "ti-scan");
+  $("#addBtn").style.display = admin && !admKey ? "none" : "";
+  $("#topExtra").innerHTML = !admin ? "" : !admKey ? "" : inFolder
+    ? `<button class="icon-btn" title="שינוי שם הלקוח" data-renfolder><i class="ti ti-pencil"></i></button>
+       <button class="icon-btn" title="מחיקת הלקוח" data-delfolder><i class="ti ti-trash"></i></button>`
+    : `<span class="sync" title="${admState === "ok" ? "הרשימה מסונכרנת לכל מכשירי הניהול" : "אין חיבור לסנכרון – השינויים יישלחו כשהחיבור יחזור"}">
+         <i class="ti ti-${admState === "ok" ? "cloud-check" : "cloud-off"}"></i>${admState === "ok" ? "מסונכרן" : "לא מסונכרן"}</span>
+       <button class="icon-btn" title="קוד הניהול" data-admcode><i class="ti ti-key"></i></button>`;
   if (admin) return renderAdmin();
   if (!players.length) {
     $("#main").innerHTML = `<div class="card empty"><i class="ti ti-device-tv"></i><b>עוד אין נגנים</b><br>
@@ -321,34 +373,51 @@ function render() {
   $("#main").innerHTML = sorted(players).map(p => playerCard(p, "customer")).join("");
 }
 
+function renderLogin() {
+  if ($("#admIn")) return;                                       // keep what is being typed
+  $("#main").innerHTML = `<div class="card login"><i class="ti ti-lock big"></i>
+    <h2 style="margin:6px 0 4px;font-size:19px">כניסה לניהול</h2>
+    <div class="details" style="margin:0 0 12px">הזינו את קוד הניהול. בפעם הראשונה – בחרו קוד חדש (לפחות 8 תווים);
+      אותו קוד משמש בכל מכשירי הניהול, והרשימה מסתנכרנת ביניהם.</div>
+    <div class="row"><input class="in" id="admIn" type="password" autocomplete="current-password" placeholder="קוד ניהול">
+      <button class="btn pri" data-admlogin><i class="ti ti-login-2"></i> כניסה</button></div>
+    <div class="err" id="admErr"></div></div>`;
+  const i = $("#admIn"); i.focus();
+  i.addEventListener("keydown", e => { if (e.key === "Enter") admLogin(); });
+}
+
 function renderAdmin() {
-  if (selFolder >= folders.length) selFolder = Math.max(0, folders.length - 1);
+  if (!admKey) return renderLogin();
+  if (selFolder >= folders.length) selFolder = -1;
   const f = folders[selFolder];
-  let left = `<div class="card"><div class="row" style="margin-bottom:6px"><b class="grow" style="font-size:16px">לקוחות</b>
-      <button class="btn" data-newfolder><i class="ti ti-folder-plus"></i> לקוח חדש</button></div>`;
-  if (!folders.length) left += `<div class="details">לחצו "לקוח חדש" כדי להתחיל</div>`;
-  folders.forEach((x, i) => {
-    const offN = x.players.filter(p => status(p.k).cls === "off").length;
-    left += `<div class="fold ${i === selFolder ? "sel" : ""}" data-folder="${i}"><i class="ti ti-folder"></i><span class="grow">${esc(x.name)}</span>
-      ${offN ? `<span class="dot off" title="${offN} לא מחוברים"></span>` : ""}<span class="n">${x.players.length}</span></div>`;
-  });
-  left += `</div>`;
-  let right = "";
-  if (f) {
-    right = `<div class="card"><div class="row"><b class="grow" style="font-size:17px">${esc(f.name)}</b>
-        <button class="icon-btn" title="שינוי שם הלקוח" data-renfolder><i class="ti ti-pencil"></i></button>
-        <button class="icon-btn" title="מחיקת הלקוח" data-delfolder><i class="ti ti-trash"></i></button>
-        <button class="btn" data-copylink><i class="ti ti-copy"></i> העתק קישור</button>
-        <button class="btn pri" data-wa><i class="ti ti-brand-whatsapp"></i> שלח קישור ללקוח</button></div>
-      <div class="row" style="margin-top:10px"><input class="in ltr" id="codeIn" placeholder="הדבק קוד נגן (SD-…) או קישור" style="text-align:right">
-        <button class="btn" data-addcode><i class="ti ti-plus"></i> הוסף</button><button class="btn" data-scan><i class="ti ti-scan"></i> סרוק</button></div></div>`;
-    right += f.players.length ? sorted(f.players).map(p => playerCard(p, "admin")).join("")
-                              : `<div class="card empty pl"><i class="ti ti-qrcode"></i>הוסיפו את הנגנים של ${esc(f.name)} – סריקה או הדבקת קוד</div>`;
+  if (!f) {
+    if (!folders.length) {
+      $("#main").innerHTML = `<div class="card empty"><i class="ti ti-folder-plus"></i><b>עוד אין לקוחות</b><br>לחצו "הוסף לקוח" כדי להתחיל</div>`;
+      return;
+    }
+    const q = ($("#findIn") || {}).value || "", focused = document.activeElement && document.activeElement.id === "findIn";
+    const shown = folders.map((x, i) => [x, i]).filter(([x]) => !q || x.name.indexOf(q.trim()) >= 0);
+    const cards = shown.map(([x, i]) => {
+      const st = x.players.map(p => status(p.k).cls), onN = st.filter(c => c === "on").length, offN = st.filter(c => c === "off").length;
+      const disN = st.filter(c => c === "dis").length;
+      const cnt = !x.players.length ? "אין עדיין נגנים"
+        : `<span class="dot on"></span>${onN} מחוברים${offN ? ` <span class="dot off"></span><span class="b">${offN} לא מחוברים</span>` : ""}${disN ? ` · ${disN} מושבתים` : ""}`;
+      return `<button class="card cust ${offN ? "bad" : ""}" data-folder="${i}"><span class="ic"><i class="ti ti-folder"></i></span>
+        <span class="grow"><span class="name" style="display:block">${esc(x.name)}</span><span class="cnt">${cnt}</span></span>
+        <i class="ti ti-chevron-left" style="color:var(--sub)"></i></button>`;
+    }).join("");
+    $("#main").innerHTML = (folders.length > 6 ? `<div class="row" style="margin-bottom:10px"><input class="in" id="findIn" placeholder="חיפוש לקוח" value="${esc(q)}"></div>` : "")
+      + `<div class="cards">${cards || `<div class="details">לא נמצא לקוח בשם הזה</div>`}</div>`;
+    const fi = $("#findIn");
+    if (fi) { fi.oninput = () => render(); if (focused) { fi.focus(); fi.setSelectionRange(fi.value.length, fi.value.length); } }
+    return;
   }
-  const old = $("#codeIn"), keep = old ? old.value : "", focused = old && document.activeElement === old;
-  $("#main").innerHTML = `<div class="cols"><div>${left}</div><div>${right}</div></div>`;
-  const ni = $("#codeIn");
-  if (ni) { ni.value = keep; if (focused) ni.focus(); }
+  let html = `<div class="card"><div class="row"><span class="grow details" style="margin:0">${f.players.length} נגנים</span>
+      <button class="btn" data-copylink><i class="ti ti-copy"></i> העתק קישור</button>
+      <button class="btn" data-wa><i class="ti ti-brand-whatsapp"></i> שלח קישור ללקוח</button></div></div>`;
+  html += f.players.length ? sorted(f.players).map(p => playerCard(p, "admin")).join("")
+                           : `<div class="card empty pl"><i class="ti ti-qrcode"></i>לחצו "הוסף נגן" – סריקה או הדבקת קוד מהנגן</div>`;
+  $("#main").innerHTML = html;
 }
 
 function listOf(k) { if (!admin) return players; const f = folders.find(f => f.players.some(p => p.k === k)); return f ? f.players : []; }
@@ -428,31 +497,144 @@ document.addEventListener("click", e => {
   if (t.matches("[data-del]")) { const p = findP(k); if (!confirm("להסיר את " + (p.name || "הנגן") + " מהרשימה?")) return;
     const arr = listOf(k); arr.splice(arr.indexOf(p), 1); save(); rewatch(); render(); return; }
   if (t.matches("[data-toggle]") && !e.target.closest("button")) { open[k] = !(open[k] != null ? open[k] : status(k).cls === "off"); return render(); }
-  if (t.matches("[data-folder]")) { selFolder = +t.dataset.folder; save(); return render(); }
-  if (t.matches("[data-newfolder]")) { const n = prompt("שם הלקוח:"); if (n && n.trim()) { folders.push({ name: n.trim(), players: [] }); selFolder = folders.length - 1; save(); render(); } return; }
+  if (t.matches("[data-folder]")) { selFolder = +t.dataset.folder; window.scrollTo(0, 0); return render(); }
+  if (t.matches("[data-admlogin]")) return admLogin();
+  if (t.matches("[data-admcode]")) return admMenu();
   if (t.matches("[data-renfolder]")) { const f = folders[selFolder]; const n = prompt("שם הלקוח:", f.name); if (n && n.trim()) { f.name = n.trim(); save(); render(); } return; }
-  if (t.matches("[data-delfolder]")) { const f = folders[selFolder]; if (!confirm("למחוק את " + f.name + " מהדף שלך? (לא משפיע על הלקוח)")) return; folders.splice(selFolder, 1); selFolder = 0; save(); rewatch(); return render(); }
-  if (t.matches("[data-addcode]")) { const p = parseCode($("#codeIn").value); if (!p) return toast("הקוד לא תקין"); addPlayers([p]) ? toast("הנגן נוסף") : toast("הנגן כבר ברשימה"); return; }
-  if (t.matches("[data-scan]")) { modal(`<h2><i class="ti ti-scan"></i><span class="grow">סריקה</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2><div id="scanBox"></div>`);
-    return startScan(x => { const p = parseCode(x); if (p) { addPlayers([p]); toast("הנגן נוסף"); } closeModal(); }); }
+  if (t.matches("[data-delfolder]")) { const f = folders[selFolder]; if (!confirm("למחוק את " + f.name + " מהדף שלך? (לא משפיע על הלקוח)")) return; folders.splice(selFolder, 1); selFolder = -1; save(); rewatch(); return render(); }
   if (t.matches("[data-copylink]")) { const f = folders[selFolder]; if (!f.players.length) return toast("אין נגנים בתיקייה");
     navigator.clipboard.writeText(linkFor(f.players)).then(() => toast("הקישור הועתק – רק הנגנים של " + f.name)); return; }
   if (t.matches("[data-wa]")) { const f = folders[selFolder]; if (!f.players.length) return toast("אין נגנים בתיקייה");
     const msg = "שלום, זה הקישור לנגנים שלכם – אפשר לראות אם הם מחוברים ולהפעיל מחדש מרחוק:\n" + linkFor(f.players);
     window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank"); return; }
 });
-$("#addBtn").onclick = () => admin ? (folders.length ? addDialog() : toast("קודם צרו לקוח (תיקייה)")) : addDialog();
+$("#addBtn").onclick = () => {
+  if (!admin || folders[selFolder]) return addDialog();
+  const n = prompt("שם הלקוח:"); if (!n || !n.trim()) return;
+  folders.push({ name: n.trim(), players: [] }); selFolder = folders.length - 1; save(); render();
+};
+$("#backBtn").onclick = () => { selFolder = -1; render(); };
+
+// ------------------------------------------------------------------ management code: one list for every admin device
+// The list lives in /adm/<sha256 of the code>: whoever knows the code reads and writes it; nobody can list /adm.
+async function admKeyOf(code) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("onesupportdesk-admin|" + code));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+let admStream = null, pushTimer = null, pushing = false;
+function mergeFolders(a, b) {                       // b into a: same customer name = one folder, same device = one player
+  b.forEach(f => {
+    const t = a.find(x => x.name === f.name);
+    if (!t) { a.push(JSON.parse(JSON.stringify(f))); return; }
+    f.players.forEach(p => { const id = p.k.split("_")[0]; if (!t.players.some(x => x.k.split("_")[0] === id)) t.players.push(p); });
+  });
+  return a;
+}
+async function admLogin() {
+  const i = $("#admIn"), err = $("#admErr"), code = (i.value || "").trim();
+  if (code.length < 8) { err.textContent = "הקוד צריך להיות לפחות 8 תווים"; return; }
+  err.textContent = "בודק…";
+  try {
+    const key = await admKeyOf(code);
+    const r = await fetch(DB + "/adm/" + key + ".json");
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    if (!d) {
+      if (!confirm("עוד אין ניהול עם הקוד הזה.\nליצור ניהול חדש עם הקוד הזה? (שמרו אותו – הוא ישמש בכל מכשירי הניהול)")) { err.textContent = ""; return; }
+    } else {
+      let remote = []; try { remote = JSON.parse(d.v || "[]"); } catch (e) {}
+      folders = mergeFolders(remote, folders);       // what this device had before is kept too
+    }
+    admKey = key; store.set("sd_adm", key);
+    save(true); await putAdm(); rewatch(); admWatch(); render();
+    toast(d ? "נכנסת לניהול" : "הניהול נוצר");
+  } catch (e) { err.textContent = "אין חיבור לשרת – נסו שוב"; }
+}
+function admWatch() {
+  if (admStream) { admStream.close(); admStream = null; }
+  if (!admin || !admKey) return;
+  const es = admStream = new EventSource(DB + "/adm/" + admKey + ".json");
+  const on = (e) => {
+    let d; try { d = JSON.parse(e.data); } catch (x) { return; }
+    if (!d) return;
+    admState = "ok";
+    const v = d.path === "/" ? d.data : null;
+    if (d.path === "/" && v === null) {                 // the code was changed (or the list deleted) on another device
+      admKey = ""; store.set("sd_adm", ""); es.close(); admStream = null;
+      toast("קוד הניהול הוחלף – הזינו את הקוד החדש"); return render();
+    }
+    if (v && typeof v.v === "string" && Number(v.t) > admT && !pushing) {
+      admT = Number(v.t); store.set("sd_adm_t", admT);
+      try { folders = JSON.parse(v.v); } catch (x) {}
+      save(true); rewatch();
+    }
+    render();
+  };
+  es.addEventListener("put", on); es.addEventListener("patch", on);
+  es.addEventListener("keep-alive", () => { if (admState !== "ok") { admState = "ok"; render(); } });
+  es.onerror = () => { if (admState !== "off") { admState = "off"; render(); } };
+  es.addEventListener("cancel", () => { admState = "err"; render(); });
+}
+async function putAdm(key) {                  // the whole list, stamped with the server's time
+  pushing = true;
+  try {
+    const r = await fetch(DB + "/adm/" + (key || admKey) + ".json", { method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ v: JSON.stringify(folders), t: { ".sv": "timestamp" } }) });
+    if (!r.ok) throw new Error(r.status);
+    const back = await r.json();
+    admT = Number(back.t) || admT; store.set("sd_adm_t", admT);
+    admState = "ok";
+    return true;
+  } catch (e) { admState = "off"; return false; }
+  finally { pushing = false; }
+}
+function pushAdm() {
+  if (!admKey) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(async () => { if (!(await putAdm())) pushTimer = setTimeout(pushAdm, 20000); render(); }, 400);
+}
+function admMenu() {
+  modal(`<h2><i class="ti ti-key"></i><span class="grow">קוד הניהול</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2>
+    <div class="details" style="margin:0 0 10px">החלפת קוד: כל מכשירי הניהול יתבקשו להזין את הקוד החדש. הרשימה נשמרת.</div>
+    <div class="row"><input class="in" id="newCode" type="password" autocomplete="new-password" placeholder="קוד חדש (לפחות 8 תווים)">
+      <button class="btn pri" id="doNew"><i class="ti ti-check"></i> החלף קוד</button></div>
+    <div class="err" id="newErr"></div>
+    <div class="row" style="margin-top:14px"><button class="btn" id="doOut"><i class="ti ti-logout"></i> יציאה מהניהול במכשיר הזה</button></div>`);
+  $("#doNew").onclick = async () => {
+    const c = $("#newCode").value.trim();
+    if (c.length < 8) { $("#newErr").textContent = "לפחות 8 תווים"; return; }
+    if (!confirm("להחליף את קוד הניהול?")) return;
+    try {
+      const key = await admKeyOf(c), old = admKey;
+      if (!(await putAdm(key))) throw new Error("put");
+      admKey = key; store.set("sd_adm", key); admWatch();
+      await fetch(DB + "/adm/" + old + ".json", { method: "DELETE" });
+      closeModal(); toast("הקוד הוחלף");
+    } catch (e) { $("#newErr").textContent = "לא הצליח – בדקו את החיבור"; }
+  };
+  $("#doOut").onclick = () => {
+    if (!confirm("לצאת מהניהול במכשיר הזה? (הרשימה נשארת בשרת)")) return;
+    admKey = ""; store.set("sd_adm", ""); folders = []; save(true); admWatch(); rewatch(); closeModal(); render();
+  };
+}
+
 
 // ------------------------------------------------------------------ the address (#admin / #add=...)
 function readHash() {
   const h = location.hash.slice(1);
   if (!h) return;
   if (h === "admin") { admin = true; store.set("sd_admin", true); }
+  else if (h.indexOf("admin=") === 0) {
+    admin = true; store.set("sd_admin", true);
+    const code = decodeURIComponent(h.slice(6));
+    admKeyOf(code).then(k => { if (k !== admKey) { admKey = ""; render(); const i = $("#admIn"); if (i) { i.value = code; admLogin(); } } });
+  }
   else if (h === "customer") { admin = false; store.set("sd_admin", false); }
   else if (h.indexOf("add=") === 0) {
     const list = parseAdd(h.slice(4));
     if (list.length && admin) {
-      if (!folders.length) { folders.push({ name: "לקוח חדש", players: [] }); selFolder = 0; }
+      if (!admKey) { toast("קודם היכנסו לניהול"); history.replaceState(null, "", location.pathname); return; }
+      if (!folders.length) { folders.push({ name: "לקוח חדש", players: [] }); }
       modal(`<h2><i class="ti ti-folder"></i><span class="grow">לאיזה לקוח להוסיף?</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2>
         ${folders.map((f, i) => `<div class="fold" data-pick="${i}"><i class="ti ti-folder"></i><span class="grow">${esc(f.name)}</span><span class="n">${f.players.length}</span></div>`).join("")}`);
       $("#box").querySelectorAll("[data-pick]").forEach(el => el.onclick = () => { selFolder = +el.dataset.pick; addPlayers(list, selFolder); closeModal(); toast("נוסף ל-" + folders[selFolder].name); });
@@ -463,8 +645,8 @@ function readHash() {
   }
   history.replaceState(null, "", location.pathname);
 }
-window.addEventListener("hashchange", () => { readHash(); rewatch(); render(); });
-readHash(); rewatch(); render();
+window.addEventListener("hashchange", () => { readHash(); rewatch(); admWatch(); render(); });
+readHash(); rewatch(); admWatch(); render();
 setInterval(render, 15000);                                    // "not connected for N minutes" keeps counting
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>

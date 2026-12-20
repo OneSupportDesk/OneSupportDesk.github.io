@@ -156,9 +156,10 @@ function rid() { const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", b = crypto.getRan
 function ensureIds() { let n = 0; folders.forEach(f => { if (!f.id) { f.id = rid(); n++; } }); return n; }
 const pubSent = {}, pubTs = store.get("sd_pubt", {});   // pubTs: id -> server time of the newest list we know for that customer
 let admDirty = 0;
+function pj(p) { const o = { k: p.k, name: p.name || "" }; if (p.ad) o.ad = String(p.ad); return o; }   // a player as saved / published
 function publishAll() {
   folders.forEach(f => {
-    const v = JSON.stringify(f.players.map(p => ({ k: p.k, name: p.name || "" }))), sig = f.name + "|" + v;
+    const v = JSON.stringify(f.players.map(pj)), sig = f.name + "|" + v;
     if (pubSent[f.id] === sig) return;
     fetch(DB + "/pub/" + f.id + ".json", { method: "PUT", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ v, n: f.name, by: "a", t: { ".sv": "timestamp" } }) }).then(async r => { if (r.ok) { pubSent[f.id] = sig; const b = await r.json(); pubTs[f.id] = Number(b.t); store.set("sd_pubt", pubTs); } }).catch(() => {});
@@ -175,10 +176,10 @@ async function pullPubs() {
       const t = Number(d.t) || 0;
       if (d.by !== "c" || typeof d.v !== "string" || t <= (pubTs[f.id] || admT || 0)) return;   // only a customer change newer than ours
       pubTs[f.id] = t;
-      const mine = JSON.stringify(f.players.map(p => ({ k: p.k, name: p.name || "" })));
+      const mine = JSON.stringify(f.players.map(pj));
       if (d.v === mine) return;
-      try { f.players = JSON.parse(d.v).map(p => ({ k: p.k, name: p.name || "" })); } catch (e) { return; }
-      pubSent[f.id] = f.name + "|" + JSON.stringify(f.players.map(p => ({ k: p.k, name: p.name || "" })));
+      try { f.players = JSON.parse(d.v).map(pj); } catch (e) { return; }
+      pubSent[f.id] = f.name + "|" + JSON.stringify(f.players.map(pj));
       changed = true;
     });
     store.set("sd_pubt", pubTs);
@@ -196,7 +197,7 @@ function pushPub() {                               // the customer changed his l
     .then(async r => { if (!r.ok) throw 0; const b = await r.json(); pubT = Number(b.t); pubDirty = 0; }).catch(() => toast("השינוי לא נשמר – בדקו את החיבור"));
 }
 function custList() {
-  if (custCode) return pubList.map(p => ({ k: p.k, name: p.name || "", pub: true }));
+  if (custCode) return pubList.map(p => Object.assign(pj(p), { pub: true }));
   if (!admin) return [];
   const out = pubList.filter(p => hidden.indexOf(p.k) < 0).map(p => ({ k: p.k, name: names[p.k] != null ? names[p.k] : p.name, pub: true }));
   players.forEach(p => { if (!out.some(x => x.k === p.k)) out.push(p); });
@@ -385,7 +386,7 @@ async function shot(k, id) {
 function playerCard(p, ctx) {
   const k = p.k, r = recs[k] || {}, s = status(k);
   const isOpen = open[k] != null ? open[k] : s.cls === "off";
-  const ad = String(r.ad || "").replace(/\D/g, "");
+  const ad = String(p.ad || r.ad || "").replace(/\D/g, "");          // typed by hand (pencil) wins over the one the player read
   const hasApp = !!r.app;
   let html = `<div class="card pl" data-k="${esc(k)}">
     <div class="head" data-toggle>
@@ -616,6 +617,10 @@ document.addEventListener("click", e => {
   if (t.matches("[data-hist]")) return showHistory(k);
   if (t.matches("[data-rename]")) { const p = findP(k); if (!p) return; const n = prompt("שם לנגן:", p.name || (recs[k] || {}).n || ""); if (n == null) return;
     if (p.pub) { const x = pubList.find(q => q.k === k); if (x) x.name = n.trim(); pushPub(); } else p.name = n.trim();
+    if (admin) {                                    // the AnyDesk number by hand (when the player couldn't read its own)
+      const a = prompt("מספר AnyDesk של הנגן (ריק = מה שהנגן מזהה לבד):", p.ad || "");
+      if (a != null) { const d = a.replace(/\D/g, ""); if (d && (d.length < 9 || d.length > 10)) toast("מספר AnyDesk הוא 9–10 ספרות – לא נשמר"); else if (d) p.ad = d; else delete p.ad; }
+    }
     save(); return render(); }
   if (t.matches("[data-recode]")) { const c = prompt("הדביקו את הקוד החדש של הנגן (אחרי \"החלף קישור\"):"); if (!c) return;
     const n = parseCode(c); if (!n) return toast("הקוד לא תקין"); const p = findP(k); if (!p) return; const old = p.k; p.k = n.k; if (!allPlayers().some(x => x.k === old)) unwatch(old); save(); rewatch(); render(); return toast("הקוד עודכן"); }

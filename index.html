@@ -126,13 +126,16 @@ const store = {
   get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
-let admin = store.get("sd_admin", false);
+const APP = new URLSearchParams(location.search).get("app");      // "c" = the customer's app, "a" = management
+let admin = APP === "c" ? false : APP === "a" ? true : store.get("sd_admin", false);
+function setManifest() { const l = document.querySelector('link[rel="manifest"]'); if (l) l.href = admin ? "manifest-admin.json" : "manifest.json"; }
 let players = store.get("sd_players", []);          // customer: [{k, name}]
 let folders = store.get("sd_folders", []);          // admin: [{name, players: [{k, name}]}]
 let selFolder = -1;                                 // admin: -1 = the customers' home screen
 let admKey = store.get("sd_adm", "");               // admin: the sync place (from the management code)
 let admT = store.get("sd_adm_t", 0);                // server time of the last synced copy
 let admState = "";                                  // "", "ok", "off", "err"
+let installEv = null;                               // the browser's "install" offer (customer app / management app)
 let skew = null;                                    // server clock - this device's clock (ms)
 const seen = {};                                    // k -> last time the stream sent anything
 const offSince = {};
@@ -155,14 +158,39 @@ function publishAll() {
     const v = JSON.stringify(f.players.map(p => ({ k: p.k, name: p.name || "" }))), sig = f.name + "|" + v;
     if (pubSent[f.id] === sig) return;
     fetch(DB + "/pub/" + f.id + ".json", { method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ v, n: f.name, t: { ".sv": "timestamp" } }) }).then(r => { if (r.ok) pubSent[f.id] = sig; }).catch(() => {});
+      body: JSON.stringify({ v, n: f.name, by: "a", t: { ".sv": "timestamp" } }) }).then(r => { if (r.ok) pubSent[f.id] = sig; }).catch(() => {});
   });
 }
+async function pullPubs() {
+  if (!admin || !admKey) return;
+  let changed = false;
+  for (const f of folders) {
+    if (!f.id) continue;
+    try {
+      const d = await (await fetch(DB + "/pub/" + f.id + ".json")).json();
+      if (!d || d.by !== "c" || typeof d.v !== "string") continue;
+      const mine = JSON.stringify(f.players.map(p => ({ k: p.k, name: p.name || "" })));
+      if (d.v === mine) continue;
+      f.players = JSON.parse(d.v).map(p => ({ k: p.k, name: p.name || "" }));
+      changed = true;
+    } catch (e) {}
+  }
+  if (changed) { save(); rewatch(); render(); }
+}
+setInterval(pullPubs, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pullPubs(); });
 function unpublish(id) { if (id) fetch(DB + "/pub/" + id + ".json", { method: "DELETE" }).catch(() => {}); }
 // the customer's side: the list from the link + players the customer added himself
 let custCode = store.get("sd_cust", ""), pubList = [], pubStream = null, pubName = store.get("sd_cname", "");
 const names = store.get("sd_names", {}), hidden = store.get("sd_hide", []);
+function pushPub() {                               // the customer changed his list: save it for everyone (and the management)
+  if (!custCode) return;
+  fetch(DB + "/pub/" + custCode + ".json", { method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ v: JSON.stringify(pubList), n: pubName, by: "c", t: { ".sv": "timestamp" } }) })
+    .then(r => { if (!r.ok) throw 0; }).catch(() => toast("השינוי לא נשמר – בדקו את החיבור"));
+}
 function custList() {
+  if (custCode) return pubList.map(p => ({ k: p.k, name: p.name || "", pub: true }));
   const out = pubList.filter(p => hidden.indexOf(p.k) < 0).map(p => ({ k: p.k, name: names[p.k] != null ? names[p.k] : p.name, pub: true }));
   players.forEach(p => { if (!out.some(x => x.k === p.k)) out.push(p); });
   return out;
@@ -392,7 +420,7 @@ function render() {
   $("#addTxt").textContent = admin && !inFolder ? "הוסף לקוח" : "הוסף נגן";
   $("#addBtn").querySelector("i").className = "ti " + (admin && !inFolder ? "ti-folder-plus" : "ti-scan");
   $("#addBtn").style.display = admin && !admKey ? "none" : "";
-  $("#topExtra").innerHTML = !admin ? (store.get("sd_admin", false) ? `<button class="btn" data-backadm><i class="ti ti-arrow-back-up"></i> חזרה לניהול</button>` : "") : !admKey ? "" : inFolder
+  $("#topExtra").innerHTML = !admin ? "" : !admKey ? "" : inFolder
     ? `<button class="icon-btn" title="שינוי שם הלקוח" data-renfolder><i class="ti ti-pencil"></i></button>
        <button class="icon-btn" title="מחיקת הלקוח" data-delfolder><i class="ti ti-trash"></i></button>`
     : `<span class="sync" title="${admState === "ok" ? "הרשימה מסונכרנת לכל מכשירי הניהול" : "אין חיבור לסנכרון – השינויים יישלחו כשהחיבור יחזור"}">
@@ -441,7 +469,7 @@ function renderAdmin() {
         <button class="icon-btn" title="העתק קישור ללקוח" data-copyf="${i}"><i class="ti ti-copy"></i></button>
         <i class="ti ti-chevron-left" style="color:var(--sub)"></i></div>`;
     }).join("");
-    $("#main").innerHTML = (folders.length > 6 ? `<div class="row" style="margin-bottom:10px"><input class="in" id="findIn" placeholder="חיפוש לקוח" value="${esc(q)}"></div>` : "")
+    $("#main").innerHTML = installBar() + (folders.length > 6 ? `<div class="row" style="margin-bottom:10px"><input class="in" id="findIn" placeholder="חיפוש לקוח" value="${esc(q)}"></div>` : "")
       + `<div class="cards">${cards || `<div class="details">לא נמצא לקוח בשם הזה</div>`}</div>`;
     const fi = $("#findIn");
     if (fi) { fi.oninput = () => render(); if (focused) { fi.focus(); fi.setSelectionRange(fi.value.length, fi.value.length); } }
@@ -461,7 +489,7 @@ function findP(k) { return allPlayers().find(p => p.k === k); }
 function addPlayers(list, folderIdx) {
   const target = admin ? (folders[folderIdx == null ? selFolder : folderIdx] || null) : null;
   if (admin && !target) { toast("קודם צרו לקוח (תיקייה)"); return 0; }
-  const arr = admin ? target.players : players;
+  const arr = admin ? target.players : custCode ? pubList : players;
   let n = 0;
   list.forEach(p => {
     const id = p.k.split("_")[0];
@@ -469,7 +497,7 @@ function addPlayers(list, folderIdx) {
     if (old) { if (old.k !== p.k) { old.k = p.k; n++; } if (p.name && !old.name) old.name = p.name; }
     else { arr.push({ k: p.k, name: p.name || "" }); n++; }
   });
-  save(); rewatch(); render();
+  save(); if (!admin && custCode && n) pushPub(); rewatch(); render();
   return n;
 }
 
@@ -508,8 +536,9 @@ function stopScan() { if (scanTimer) clearInterval(scanTimer); scanTimer = null;
 
 function showHistory(k) {
   const r = recs[k] || {}, p = findP(k) || {};
-  let drops = []; try { drops = JSON.parse(r.drl || "[]"); } catch (e) {}
-  let ev = []; try { ev = JSON.parse(r.ev || "[]"); } catch (e) {}
+  const from = (store.get("sd_hreset", {}))[k] || 0;   // "reset history" in this browser: show only what came after
+  let drops = []; try { drops = JSON.parse(r.drl || "[]").filter(d => d[0] >= from); } catch (e) {}
+  let ev = []; try { ev = JSON.parse(r.ev || "[]").filter(e => e[0] >= from); } catch (e) {}
   let rows = drops.slice().reverse().map(d => `<tr><td>${hm(d[0])}</td><td>${d[1] ? dur(d[1] - d[0]) : "עכשיו"}</td><td>${d[2] === 1 ? "הנגן היה כבוי" : "אין תקשורת"}</td></tr>`).join("");
   if (!rows) rows = `<tr><td colspan="3">אין ניתוקים אחרונים ✓</td></tr>`;
   const evRows = ev.slice().reverse().map(e => `<tr><td>${hm(e[0])}</td><td colspan="2">${esc(e[1])}</td></tr>`).join("");
@@ -517,7 +546,12 @@ function showHistory(k) {
     <div class="kpi"><div><b>${pct(r.up24)}</b><span>זמינות 24 שעות</span></div><div><b>${pct(r.up7)}</b><span>זמינות 7 ימים</span></div><div><b>${r.dr7 == null ? "—" : r.dr7}</b><span>ניתוקים ב-7 ימים</span></div></div>
     <b>ניתוקים אחרונים</b><table class="hist">${rows}</table>
     ${evRows ? `<b style="display:block;margin-top:12px">פעולות אחרונות בנגן</b><table class="hist">${evRows}</table>` : ""}
-    ${r.since ? `<div class="details">נמדד מאז ${hm(Number(r.since))}</div>` : ""}`);
+    ${from ? `<div class="details">מוצג מאז האיפוס ב-${hm(from)} (בדפדפן הזה)</div>` : r.since ? `<div class="details">נמדד מאז ${hm(Number(r.since))}</div>` : ""}
+    <div class="row" style="margin-top:12px"><button class="btn" id="hReset"><i class="ti ti-eraser"></i> איפוס היסטוריה</button></div>`);
+  $("#hReset").onclick = () => {
+    if (!confirm("לאפס את ההיסטוריה של הנגן הזה? (רק בתצוגה בדפדפן הזה)")) return;
+    const h = store.get("sd_hreset", {}); h[k] = serverNow(); store.set("sd_hreset", h); showHistory(k);
+  };
 }
 
 // ------------------------------------------------------------------ clicks
@@ -527,12 +561,12 @@ document.addEventListener("click", e => {
   if (t.matches("[data-act]")) { if (t.disabled) return; return action(k, ACTIONS[+t.dataset.act]); }
   if (t.matches("[data-hist]")) return showHistory(k);
   if (t.matches("[data-rename]")) { const p = findP(k); const n = prompt("שם לנגן:", p.name || (recs[k] || {}).n || ""); if (n == null) return;
-    if (p.pub) { names[k] = n.trim(); store.set("sd_names", names); } else p.name = n.trim();
+    if (p.pub) { const x = pubList.find(q => q.k === k); if (x) x.name = n.trim(); pushPub(); } else p.name = n.trim();
     save(); return render(); }
   if (t.matches("[data-recode]")) { const c = prompt("הדביקו את הקוד החדש של הנגן (אחרי \"החלף קישור\"):"); if (!c) return;
     const n = parseCode(c); if (!n) return toast("הקוד לא תקין"); const p = findP(k); unwatch(p.k); p.k = n.k; save(); rewatch(); render(); return toast("הקוד עודכן"); }
   if (t.matches("[data-del]")) { const p = findP(k); if (!confirm("להסיר את " + (p.name || "הנגן") + " מהרשימה?")) return;
-    if (p.pub) { hidden.push(k); store.set("sd_hide", hidden); rewatch(); return render(); }
+    if (p.pub) { pubList = pubList.filter(q => q.k !== k); pushPub(); rewatch(); return render(); }
     const arr = listOf(k); arr.splice(arr.indexOf(p), 1); save(); rewatch(); render(); return; }
   if (t.matches("[data-toggle]") && !e.target.closest("button")) { open[k] = !(open[k] != null ? open[k] : status(k).cls === "off"); return render(); }
   if (t.matches("[data-folder]")) { selFolder = +t.dataset.folder; window.scrollTo(0, 0); return render(); }
@@ -708,25 +742,25 @@ function readHash() {
   }
   if (!/^c=[A-Z0-9]{10}$/.test(h)) history.replaceState(null, "", location.pathname);
 }
-window.addEventListener("hashchange", () => { readHash(); watchPub(); rewatch(); admWatch(); render(); });
+window.addEventListener("hashchange", () => { readHash(); setManifest(); watchPub(); rewatch(); admWatch(); render(); });
 readHash(); watchPub(); rewatch(); admWatch(); render();
-if (admin && admKey) { if (ensureIds()) save(); else publishAll(); }
+setManifest();
+if (admin && admKey) { if (ensureIds()) save(); else pullPubs().then(publishAll); }
 setInterval(render, 15000);                                    // "not connected for N minutes" keeps counting
-let installEv = null;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEv = e; render(); });
 function installBar() {
-  if (admin || !custCode || matchMedia("(display-mode: standalone)").matches || store.get("sd_inst_no", false)) return "";
+  if ((admin ? !admKey : !custCode) || matchMedia("(display-mode: standalone)").matches || store.get(admin ? "sd_inst_no_a" : "sd_inst_no", false)) return "";
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   if (!installEv && !ios) return "";
   return `<div class="card row" style="margin-bottom:10px"><i class="ti ti-device-mobile-plus" style="font-size:22px;color:var(--accent)"></i>
-    <span class="grow">${ios ? "להוספה למסך הבית: <b>שיתוף</b> ← <b>הוסף למסך הבית</b>" : "להוסיף את הנגנים שלכם כאייקון במסך הבית / בשולחן העבודה"}</span>
+    <span class="grow">${ios ? "להוספה למסך הבית: <b>שיתוף</b> ← <b>הוסף למסך הבית</b>" : admin ? "להתקין את הניהול כאפליקציה (מסך הבית / שולחן העבודה)" : "להוסיף את הנגנים שלכם כאייקון במסך הבית / בשולחן העבודה"}</span>
     ${ios ? "" : `<button class="btn pri" data-install><i class="ti ti-download"></i> הוספה</button>`}
     <button class="icon-btn" title="לא עכשיו" data-instno><i class="ti ti-x"></i></button></div>`;
 }
 document.addEventListener("click", e => {
   const t = e.target.closest("[data-install],[data-instno]"); if (!t) return;
   if (t.matches("[data-install]") && installEv) { installEv.prompt(); installEv = null; }
-  else store.set("sd_inst_no", true);
+  else store.set(admin ? "sd_inst_no_a" : "sd_inst_no", true);
   render();
 });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

@@ -197,6 +197,7 @@ function pushPub() {                               // the customer changed his l
 }
 function custList() {
   if (custCode) return pubList.map(p => ({ k: p.k, name: p.name || "", pub: true }));
+  if (!admin) return [];
   const out = pubList.filter(p => hidden.indexOf(p.k) < 0).map(p => ({ k: p.k, name: names[p.k] != null ? names[p.k] : p.name, pub: true }));
   players.forEach(p => { if (!out.some(x => x.k === p.k)) out.push(p); });
   return out;
@@ -436,7 +437,7 @@ function render() {
   $("#logo").style.display = inFolder ? "none" : "";
   $("#addTxt").textContent = admin && !inFolder ? "הוסף לקוח" : "הוסף נגן";
   $("#addBtn").querySelector("i").className = "ti " + (admin && !inFolder ? "ti-folder-plus" : "ti-scan");
-  $("#addBtn").style.display = admin && !admKey ? "none" : "";
+  $("#addBtn").style.display = (admin && !admKey) || (!admin && !custCode) ? "none" : "";
   $("#topExtra").innerHTML = !admin ? "" : !admKey ? "" : inFolder
     ? `<button class="icon-btn" title="שינוי שם הלקוח" data-renfolder><i class="ti ti-pencil"></i></button>
        <button class="icon-btn" title="מחיקת הלקוח" data-delfolder><i class="ti ti-trash"></i></button>`
@@ -444,6 +445,11 @@ function render() {
          <i class="ti ti-${admState === "ok" ? "cloud-check" : "cloud-off"}"></i>${admState === "ok" ? "מסונכרן" : "לא מסונכרן"}</span>
        <button class="icon-btn" title="קוד הניהול" data-admcode><i class="ti ti-key"></i></button>`;
   if (admin) return renderAdmin();
+  if (!custCode) {                                    // no customer link on this device: nothing to show or add
+    $("#main").innerHTML = `<div class="card empty"><i class="ti ti-link"></i><b>כדי לראות את הנגנים שלכם</b><br>
+      פתחו את הקישור שקיבלתם מהתמיכה</div>`;
+    return;
+  }
   if (!custList().length) {
     $("#main").innerHTML = `<div class="card empty"><i class="ti ti-device-tv"></i><b>עוד אין נגנים</b><br>
       סרקו את קוד ה-QR שבנגן, או לחצו "הוסף נגן" והדביקו את הקוד</div>`;

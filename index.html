@@ -964,24 +964,37 @@ window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); instal
 function installBar() {
   if ((admin ? !admKey : !custCode) || matchMedia("(display-mode: standalone)").matches
       || Date.now() - Number(store.get(admin ? "sd_inst_no_a" : "sd_inst_no", 0) || 0) < 7 * 864e5) return "";   // "not now" = a week
-  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent), inApp = /FBAN|FBAV|Instagram|WhatsApp|; wv\)/i.test(navigator.userAgent);
-  if (!installEv && !ios) {                          // no install prompt (WhatsApp's browser, Samsung Internet, Firefox…): how to do it by hand
-    if (admin) return "";
-    return `<div class="card row" style="margin-bottom:10px"><i class="ti ti-device-mobile-plus" style="font-size:22px;color:var(--accent)"></i>
-      <span class="grow">${inApp ? "להוספה למסך הבית: פתחו את הקישור בדפדפן <b>Chrome</b> (⋮ ← פתח בדפדפן)" : "להוספה למסך הבית: בתפריט הדפדפן <b>⋮</b> ← <b>הוסף למסך הבית</b> / <b>התקן אפליקציה</b>"}</span>
-      <button class="icon-btn" title="לא עכשיו" data-instno><i class="ti ti-x"></i></button></div>`;
-  }
-  return `<div class="card row" style="margin-bottom:10px"><i class="ti ti-device-mobile-plus" style="font-size:22px;color:var(--accent)"></i>
-    <span class="grow">${ios ? "להוספה למסך הבית: <b>שיתוף</b> ← <b>הוסף למסך הבית</b>" : admin ? "להתקין את הניהול כאפליקציה (מסך הבית / שולחן העבודה)" : "להוסיף את הנגנים שלכם כאייקון במסך הבית / בשולחן העבודה"}</span>
-    ${ios ? "" : `<button class="btn pri" data-install><i class="ti ti-download"></i> הוספה</button>`}
+  if (admin && !installEv) return "";
+  return `<div class="card row instbar" data-install role="button" tabindex="0" style="margin-bottom:10px;cursor:pointer">
+    <i class="ti ti-device-mobile-plus" style="font-size:22px;color:var(--accent)"></i>
+    <span class="grow"><b>${admin ? "התקן את הניהול כאפליקציה" : "הוסף קיצור דרך למסך הבית / התקן אפליקציה"}</b></span>
+    <span class="btn pri"><i class="ti ti-download"></i> ${isMobile() ? "התקנה" : "קיצור דרך"}</span>
     <button class="icon-btn" title="לא עכשיו" data-instno><i class="ti ti-x"></i></button></div>`;
+}
+function isMobile() { return /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent); }
+function installHelp() {                             // the browser gives no install window: what to tap, for this browser
+  const ua = navigator.userAgent;
+  const ios = /iphone|ipad|ipod/i.test(ua), inApp = /FBAN|FBAV|Instagram|WhatsApp|; wv\)/i.test(ua),
+        sam = /SamsungBrowser/i.test(ua), edge = /Edg\//i.test(ua), fx = /Firefox/i.test(ua), mob = isMobile();
+  const steps = inApp ? ["לחצו על <b>⋮</b> (שלוש הנקודות) למעלה", "בחרו <b>פתח ב-Chrome</b> / <b>פתח בדפדפן</b>", "בדף שנפתח לחצו שוב על השורה הכחולה"]
+    : ios ? ["לחצו על <b>שיתוף</b> <i class='ti ti-share'></i> בתחתית Safari", "גללו ובחרו <b>הוסף למסך הבית</b>", "לחצו <b>הוסף</b>"]
+    : sam ? ["לחצו על <b>☰</b> בתחתית", "בחרו <b>הוסף דף אל</b>", "בחרו <b>מסך הבית</b>"]
+    : mob ? ["לחצו על <b>⋮</b> למעלה בדפדפן", "בחרו <b>התקן אפליקציה</b> או <b>הוסף למסך הבית</b>", "לחצו <b>התקן</b> / <b>הוסף</b>"]
+    : edge ? ["לחצו על <b>…</b> למעלה בדפדפן", "בחרו <b>אפליקציות</b> ← <b>התקן אתר זה כאפליקציה</b>", "לחצו <b>התקן</b> – יופיע קיצור דרך בשולחן העבודה"]
+    : fx ? ["Firefox במחשב לא יוצר קיצור דרך – פתחו את הקישור ב-<b>Chrome</b> או <b>Edge</b>", "ושם לחצו שוב על השורה הכחולה"]
+    : ["לחצו על <b>⋮</b> למעלה בדפדפן", "בחרו <b>העברה, שיתוף ושמירה</b> ← <b>יצירת קיצור דרך…</b> (או <b>התקן</b>)", "סמנו <b>פתיחה כחלון</b> ולחצו <b>יצירה</b> – יופיע קיצור דרך בשולחן העבודה"];
+  modal(`<h2><i class="ti ti-device-mobile-plus"></i><span class="grow">${mob ? "התקנה במסך הבית" : "קיצור דרך בשולחן העבודה"}</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2>
+    <ol style="margin:0;padding-inline-start:22px;line-height:2">${steps.map(x => `<li>${x}</li>`).join("")}</ol>`);
 }
 document.addEventListener("click", e => {
   const t = e.target.closest("[data-install],[data-instno]"); if (!t) return;
-  if (t.matches("[data-install]") && installEv) { installEv.prompt(); installEv = null; }
-  else store.set(admin ? "sd_inst_no_a" : "sd_inst_no", Date.now());
-  render();
+  if (e.target.closest("[data-instno]")) { store.set(admin ? "sd_inst_no_a" : "sd_inst_no", Date.now()); return render(); }
+  if (installEv) {                                   // the browser's own install: phone = an app, computer = a desktop shortcut / window
+    const ev = installEv; installEv = null; ev.prompt();
+    ev.userChoice.then(c => { if (c && c.outcome === "accepted") toast(isMobile() ? "האפליקציה הותקנה" : "נוצר קיצור דרך"); render(); }).catch(() => render());
+  } else installHelp();
 });
+window.addEventListener("appinstalled", () => { installEv = null; render(); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
 </body>

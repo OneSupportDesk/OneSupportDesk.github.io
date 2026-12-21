@@ -380,7 +380,7 @@ async function action(k, a) {
 }
 async function shot(k, id) {
   modal(`<h2><i class="ti ti-camera"></i><span class="grow">צילום מסך</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2>
-         <div id="shotBox" class="details">מחכה לנגן… (עד דקה וחצי)</div>`);
+         <div id="shotBox" class="details">מחכה ${k[0] === "w" ? "למחשב" : "לנגן"}… (עד דקה וחצי)</div>`);
   const until = Date.now() + 120000;
   while (Date.now() < until && $("#shotBox")) {
     await new Promise(r => setTimeout(r, 4000));
@@ -389,13 +389,14 @@ async function shot(k, id) {
       if (s && s.id === id) {
         const box = $("#shotBox"); if (!box) return;
         box.innerHTML = s.img ? `<img class="shot" alt="צילום מסך של הנגן" src="data:image/jpeg;base64,${s.img}">`
-                              : `<span style="color:var(--bad)">הנגן לא הצליח לצלם${s.err ? " (" + esc(s.err) + ")" : ""}</span>`;
+                              : s.err === "המסך נעול" ? `<span style="color:var(--warn)"><i class="ti ti-lock"></i> המסך נעול – אין תמונה (המחשב נעול, או שאף משתמש לא מחובר)</span>`
+                              : `<span style="color:var(--bad)">${k[0] === "w" ? "המחשב" : "הנגן"} לא הצליח לצלם${s.err ? " (" + esc(s.err) + ")" : ""}</span>`;
         fetch(DB + "/shot/" + k + ".json", { method: "DELETE" }).catch(() => {});
         return;
       }
     } catch (e) {}
   }
-  const box = $("#shotBox"); if (box) box.innerHTML = "הנגן לא ענה. אם הוא לא מחובר – הצילום לא יגיע.";
+  const box = $("#shotBox"); if (box) box.innerHTML = (k[0] === "w" ? "המחשב" : "הנגן") + " לא ענה. אם הוא לא מחובר – הצילום לא יגיע.";
 }
 
 // ------------------------------------------------------------------ the page
@@ -408,7 +409,7 @@ function playerCard(p, ctx) {
     <div class="head" data-toggle>
       ${ctx === "admin" || (ctx === "customer" && p.pub) ? `<span class="grip" data-grip title="גררו כדי לשנות את הסדר"><i class="ti ti-grip-vertical"></i></span>` : ""}
       <span class="dot ${s.cls}"></span>
-      <div class="grow"><div class="name">${k[0] === "w" ? `<i class="ti ti-brand-windows" title="מחשב Windows" style="color:var(--accent);margin-inline-end:4px"></i>` : ""}${esc(p.name || r.n || "נגן")}</div><div class="state ${s.cls}">${esc(s.text)}</div></div>
+      <div class="grow"><div class="name">${k[0] === "w" ? `<i class="ti ti-brand-windows" title="מחשב Windows" style="color:var(--accent);margin-inline-end:4px"></i>` : `<i class="ti ti-brand-android" title="נגן Android" style="color:var(--ok);margin-inline-end:4px"></i>`}${esc(p.name || r.n || "נגן")}</div><div class="state ${s.cls}">${esc(s.text)}</div></div>
       <button class="icon-btn" title="שינוי שם" data-rename><i class="ti ti-pencil"></i></button>
       ${ctx === "admin" ? `<button class="icon-btn" title="עדכון קוד" data-recode><i class="ti ti-key"></i></button>` : ""}
       ${ctx === "admin" ? `<button class="icon-btn" title="מחיקה" data-del><i class="ti ti-trash"></i></button>` : ""}
@@ -426,7 +427,7 @@ function playerCard(p, ctx) {
     if (r.app) det.push("אפליקציה: " + esc(r.app));
     html += `<div class="details">${det.join(" · ")}</div>`;
     const pd = pending[k];
-    if (pd) html += `<div class="${pd.done ? "done" : "details"}" style="margin-top:6px">${pd.done ? "✓ הנגן ביצע: " : "⏳ ממתין לנגן: "}${esc((ACTIONS.find(a => a.do === pd.what) || {}).label || pd.what)}</div>`;
+    if (pd) html += `<div class="${pd.done ? "done" : "details"}" style="margin-top:6px">${pd.done ? (k[0] === "w" ? "✓ המחשב ביצע: " : "✓ הנגן ביצע: ") : (k[0] === "w" ? "⏳ ממתין למחשב: " : "⏳ ממתין לנגן: ")}${esc((ACTIONS.find(a => a.do === pd.what) || {}).label || pd.what)}</div>`;
     html += `<div class="acts">`;
     ACTIONS.forEach((a, i) => {
       if (a.admin && ctx !== "admin") return;

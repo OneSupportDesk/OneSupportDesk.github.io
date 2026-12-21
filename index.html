@@ -95,6 +95,8 @@ video,canvas.scan{width:100%;border-radius:12px;background:#000}
 .back:hover{background:#f3f4f6}
 .sync{font-size:12px;color:var(--sub);display:inline-flex;align-items:center;gap:4px}
 #summary .icon-btn{width:30px;height:30px;font-size:17px}
+.icon-btn{position:relative}.binN{position:absolute;top:-3px;left:-3px;background:var(--bad);color:#fff;border-radius:9px;font-size:10px;min-width:16px;height:16px;line-height:16px;padding:0 3px}
+.binrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}.binrow small{color:var(--sub)}
 .login{max-width:420px;margin:30px auto;text-align:center}
 .login i.big{font-size:46px;color:var(--accent)}
 .err{color:var(--bad);font-size:13px;min-height:18px;margin-top:6px}
@@ -155,7 +157,13 @@ const wasOn = {};
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("show"), 2600); }
-function save(local) { if (admin) ensureIds(); store.set("sd_players", players); store.set("sd_folders", folders); if (admin && !local) pushAdm(); }
+function save(local) { if (admin) ensureIds(); binClean(); store.set("sd_players", players); store.set("sd_folders", folders); store.set("sd_bin", bin); if (admin && !local) pushAdm(); }
+// ------------------------------------------------------------------ the recycle bin (management): deleted players / customers, 14 days
+let bin = store.get("sd_bin", []);                  // [{at, p, from:{id,name}}] a player · [{at, f}] a whole customer
+const BIN_MS = 14 * 864e5;
+function binClean() { const n = bin.length; bin = bin.filter(x => x && Date.now() - x.at < BIN_MS); return n !== bin.length; }
+function binIn(b) { if (typeof b !== "string") return; try { const r = JSON.parse(b); if (Array.isArray(r)) { bin = r; binClean(); store.set("sd_bin", bin); } } catch (e) {} }
+function toBin(x) { x.at = Date.now(); bin.unshift(x); }
 // every customer has its own permanent link code; its players are published at /pub/<code> for the customer's page
 function rid() { const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", b = crypto.getRandomValues(new Uint8Array(10)); return [...b].map(x => a[x % a.length]).join(""); }
 function ensureIds() { let n = 0; folders.forEach(f => { if (!f.id) { f.id = rid(); n++; } }); return n; }
@@ -497,7 +505,8 @@ function render() {
        <button class="icon-btn" title="מחיקת הלקוח" data-delfolder><i class="ti ti-trash"></i></button>`
     : `<span class="sync" title="${admState === "ok" ? "הרשימה מסונכרנת לכל מכשירי הניהול" : "אין חיבור לסנכרון – השינויים יישלחו כשהחיבור יחזור"}">
          <i class="ti ti-${admState === "ok" ? "cloud-check" : "cloud-off"}"></i>${admState === "ok" ? "מסונכרן" : "לא מסונכרן"}</span>
-       <button class="icon-btn" title="קוד הניהול" data-admcode><i class="ti ti-key"></i></button>`;
+       <button class="icon-btn" title="קוד הניהול" data-admcode><i class="ti ti-key"></i></button>
+       <button class="icon-btn" title="סל מחזור" data-bin><i class="ti ti-trash"></i>${bin.length ? `<span class="binN">${bin.length}</span>` : ""}</button>`;
   if (admin && admKey && !inFolder) {                // the home screen: the sync + key under the title (each customer shows its own count)
     $("#summary").innerHTML = `<span class="row" style="gap:6px;flex-wrap:nowrap">${$("#topExtra").innerHTML}</span>`;
     $("#topExtra").innerHTML = "";
@@ -683,14 +692,18 @@ document.addEventListener("click", e => {
     const n = parseCode(c); if (!n) return toast("הקוד לא תקין"); const p = findP(k); if (!p) return; const old = p.k; p.k = n.k; if (!allPlayers().some(x => x.k === old)) unwatch(old); save(); rewatch(); render(); return toast("הקוד עודכן"); }
   if (t.matches("[data-del]")) { if (!admin) return; const p = findP(k); if (!p) return; if (!confirm("להסיר את " + (p.name || "הנגן") + " מהרשימה?")) return;
     if (p.pub) { pubList = pubList.filter(q => q.k !== k); pushPub(); rewatch(); return render(); }
-    const arr = listOf(k); arr.splice(arr.indexOf(p), 1); save(); rewatch(); render(); return; }
+    const arr = listOf(k), f = folders.find(x => x.players === arr);
+    toBin({ p: pj(p), from: { id: f ? f.id : "", name: f ? f.name : "" } });
+    arr.splice(arr.indexOf(p), 1); save(); rewatch(); render(); toast("הועבר לסל המחזור (שבועיים)"); return; }
   if (t.matches("[data-toggle]") && !e.target.closest("button")) { open[k] = !(open[k] != null ? open[k] : status(k).cls === "off"); return render(); }
   if (t.matches("[data-folder]")) { selFolder = +t.dataset.folder; window.scrollTo(0, 0); return render(); }
   if (t.matches("[data-admlogin]")) return admLogin();
   if (t.matches("[data-admcode]")) return admMenu();
   if (t.matches("[data-backadm]")) { if (pubStream) { pubStream.close(); pubStream = null; } admin = true; selFolder = -1; rewatch(); admWatch(); return render(); }
   if (t.matches("[data-renfolder]")) { const f = folders[selFolder]; const n = prompt("שם הלקוח:", f.name); if (n && n.trim()) { f.name = n.trim(); save(); render(); } return; }
-  if (t.matches("[data-delfolder]")) { const f = folders[selFolder]; if (!confirm("למחוק את " + f.name + " מהדף שלך? (לא משפיע על הלקוח)")) return; unpublish(f.id); folders.splice(selFolder, 1); selFolder = -1; save(); rewatch(); return render(); }
+  if (t.matches("[data-delfolder]")) { const f = folders[selFolder]; if (!confirm("להעביר את " + f.name + " לסל המחזור?\nהקישור של הלקוח יפסיק לעבוד עד שתשחזרו (אפשר לשחזר במשך שבועיים).")) return;
+    toBin({ f: JSON.parse(JSON.stringify(f)) }); unpublish(f.id); folders.splice(selFolder, 1); selFolder = -1; save(); rewatch(); toast("הלקוח הועבר לסל המחזור"); return render(); }
+  if (t.matches("[data-bin]")) return binDialog();
   if (t.matches("[data-newlink]")) { const f = folders[selFolder];
     if (!confirm("להחליף את הקישור של " + f.name + "? הקישור הישן יפסיק לעבוד.")) return;
     unpublish(f.id); delete pubSent[f.id]; f.id = rid(); save(); render(); return toast("נוצר קישור חדש"); }
@@ -746,6 +759,7 @@ async function admLogin() {
     } else {
       let remote = []; try { remote = JSON.parse(d.v || "[]"); } catch (e) {}
       folders = mergeFolders(remote, folders);       // what this device had before is kept too
+      const lb = bin; binIn(d.b); lb.forEach(x => { if (!bin.some(y => y.at === x.at)) bin.push(x); });
     }
     admKey = key; store.set("sd_adm", key);
     save(true); await putAdm(); rewatch(); admWatch(); render();
@@ -758,7 +772,7 @@ async function admLogin() {
 async function mirrorMaster() {                    // on the owner's devices: every change also goes to the master's copy
   if (!masterKey || !admKey) return;
   try { await fetch(DB + "/adm/" + masterKey + ".json", { method: "PUT", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ v: JSON.stringify(folders), rk: admKey, t: { ".sv": "timestamp" } }) }); } catch (e) {}
+    body: JSON.stringify({ v: JSON.stringify(folders), b: JSON.stringify(bin), rk: admKey, t: { ".sv": "timestamp" } }) }); } catch (e) {}
 }
 async function masterLogin(mk, d) {
   masterKey = mk; store.set("sd_master", mk);
@@ -767,11 +781,13 @@ async function masterLogin(mk, d) {
   if (reg && typeof reg.v === "string") {            // the regular list is there: work on it as usual
     admKey = d.rk; store.set("sd_adm", admKey);
     try { folders = JSON.parse(reg.v); } catch (e) {}
+    binIn(reg.b);
     admT = Number(reg.t) || 0; store.set("sd_adm_t", admT);
     save(true); rewatch(); admWatch(); render(); toast("נכנסת עם קוד המאסטר");
     return;
   }
   try { folders = JSON.parse(d.v || "[]"); } catch (e) { folders = []; }   // the regular code was changed / deleted: take the copy back
+  binIn(d.b);
   admKey = ""; store.set("sd_adm", ""); save(true); render();
   await masterNewCode("הקוד הרגיל הוחלף או נמחק. קבעו קוד רגיל חדש (לפחות 8 תווים) – כל מי שבניהול יצטרך אותו:");
 }
@@ -785,6 +801,39 @@ async function masterNewCode(msg) {
   if (old && old !== key) fetch(DB + "/adm/" + old + ".json", { method: "DELETE" }).catch(() => {});
   toast("הקוד הרגיל הוחלף");
   return true;
+}
+function binDialog() {
+  binClean();
+  const dd = t => new Date(t).toLocaleDateString("he-IL", { day: "2-digit", month: "2-digit" });
+  const left = t => Math.max(1, Math.ceil((t + BIN_MS - Date.now()) / 864e5));
+  const rows = bin.map((x, i) => `<div class="binrow"><i class="ti ti-${x.f ? "folder" : "device-tv"}"></i>
+      <span class="grow"><b>${esc(x.f ? x.f.name : (x.p.name || "נגן"))}</b><br><small>${x.f ? "לקוח · " + x.f.players.length + " נגנים" : "מ: " + esc(x.from.name || "—")} · נמחק ${dd(x.at)} · עוד ${left(x.at)} ימים</small></span>
+      <button class="btn" data-binrest="${i}"><i class="ti ti-arrow-back-up"></i> שחזר</button>
+      <button class="icon-btn" title="מחיקה לצמיתות" data-bindel="${i}"><i class="ti ti-trash-x"></i></button></div>`).join("");
+  modal(`<h2><i class="ti ti-trash"></i><span class="grow">סל מחזור</span><button class="icon-btn" data-close><i class="ti ti-x"></i></button></h2>
+    <div class="details" style="margin:0 0 10px">מה שנמחק נשמר כאן שבועיים, ואז נמחק לבד.</div>
+    ${rows || `<div class="details">הסל ריק</div>`}
+    ${bin.length ? `<div class="row" style="margin-top:14px"><button class="btn" data-binempty style="color:var(--bad)"><i class="ti ti-trash-x"></i> רוקן את הסל (מחיקה לצמיתות)</button></div>` : ""}`);
+  $("#box").onclick = e => {
+    const b = e.target.closest("[data-binrest],[data-bindel],[data-binempty]"); if (!b) return;
+    if (b.matches("[data-binempty]")) { if (!confirm("למחוק לצמיתות את כל מה שבסל? אי אפשר לבטל.")) return; bin = []; }
+    else {
+      const i = +(b.dataset.binrest != null ? b.dataset.binrest : b.dataset.bindel), x = bin[i]; if (!x) return;
+      if (b.matches("[data-bindel]")) { if (!confirm("למחוק לצמיתות? אי אפשר לבטל.")) return; }
+      else if (x.f) {                               // a whole customer: back with its own link
+        const same = folders.find(f => f.id === x.f.id);
+        if (same) x.f.players.forEach(p => { if (!same.players.some(q => q.k === p.k)) same.players.push(p); }); else folders.push(x.f);
+        toast("הלקוח שוחזר");
+      } else {                                      // a player: back to its customer (made again if it is gone)
+        let f = folders.find(q => q.id && q.id === x.from.id) || folders.find(q => q.name === x.from.name);
+        if (!f) { f = { name: x.from.name || "שוחזר", id: x.from.id || undefined, players: [] }; folders.push(f); }
+        if (!f.players.some(q => q.k === x.p.k)) f.players.push(x.p);
+        toast("שוחזר ל" + f.name);
+      }
+      bin.splice(i, 1);
+    }
+    save(); rewatch(); render(); binDialog();
+  };
 }
 function admWatch() {
   if (admStream) { admStream.close(); admStream = null; }
@@ -803,6 +852,7 @@ function admWatch() {
     if (v && typeof v.v === "string" && Number(v.t) > admT && !pushing) {
       admT = Number(v.t); store.set("sd_adm_t", admT);
       try { folders = JSON.parse(v.v); } catch (x) {}
+      binIn(v.b);
       if (ensureIds()) { save(); } else save(true);   // a customer without its permanent link: made and saved now
       mirrorMaster();
       rewatch();
@@ -818,7 +868,7 @@ async function putAdm(key) {                  // the whole list, stamped with th
   pushing = true;
   try {
     const r = await fetch(DB + "/adm/" + (key || admKey) + ".json", { method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ v: JSON.stringify(folders), t: { ".sv": "timestamp" } }) });
+      body: JSON.stringify({ v: JSON.stringify(folders), b: JSON.stringify(bin), t: { ".sv": "timestamp" } }) });
     if (!r.ok) throw new Error(r.status);
     const back = await r.json();
     admT = Number(back.t) || admT; store.set("sd_adm_t", admT);
@@ -912,9 +962,15 @@ if (admin && admKey) { if (ensureIds()) save(); else pullPubs().then(publishAll)
 setInterval(render, 15000);                                    // "not connected for N minutes" keeps counting
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEv = e; render(); });
 function installBar() {
-  if ((admin ? !admKey : !custCode) || matchMedia("(display-mode: standalone)").matches || store.get(admin ? "sd_inst_no_a" : "sd_inst_no", false)) return "";
-  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  if (!installEv && !ios) return "";
+  if ((admin ? !admKey : !custCode) || matchMedia("(display-mode: standalone)").matches
+      || Date.now() - Number(store.get(admin ? "sd_inst_no_a" : "sd_inst_no", 0) || 0) < 7 * 864e5) return "";   // "not now" = a week
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent), inApp = /FBAN|FBAV|Instagram|WhatsApp|; wv\)/i.test(navigator.userAgent);
+  if (!installEv && !ios) {                          // no install prompt (WhatsApp's browser, Samsung Internet, Firefox…): how to do it by hand
+    if (admin) return "";
+    return `<div class="card row" style="margin-bottom:10px"><i class="ti ti-device-mobile-plus" style="font-size:22px;color:var(--accent)"></i>
+      <span class="grow">${inApp ? "להוספה למסך הבית: פתחו את הקישור בדפדפן <b>Chrome</b> (⋮ ← פתח בדפדפן)" : "להוספה למסך הבית: בתפריט הדפדפן <b>⋮</b> ← <b>הוסף למסך הבית</b> / <b>התקן אפליקציה</b>"}</span>
+      <button class="icon-btn" title="לא עכשיו" data-instno><i class="ti ti-x"></i></button></div>`;
+  }
   return `<div class="card row" style="margin-bottom:10px"><i class="ti ti-device-mobile-plus" style="font-size:22px;color:var(--accent)"></i>
     <span class="grow">${ios ? "להוספה למסך הבית: <b>שיתוף</b> ← <b>הוסף למסך הבית</b>" : admin ? "להתקין את הניהול כאפליקציה (מסך הבית / שולחן העבודה)" : "להוסיף את הנגנים שלכם כאייקון במסך הבית / בשולחן העבודה"}</span>
     ${ios ? "" : `<button class="btn pri" data-install><i class="ti ti-download"></i> הוספה</button>`}
@@ -923,7 +979,7 @@ function installBar() {
 document.addEventListener("click", e => {
   const t = e.target.closest("[data-install],[data-instno]"); if (!t) return;
   if (t.matches("[data-install]") && installEv) { installEv.prompt(); installEv = null; }
-  else store.set(admin ? "sd_inst_no_a" : "sd_inst_no", true);
+  else store.set(admin ? "sd_inst_no_a" : "sd_inst_no", Date.now());
   render();
 });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

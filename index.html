@@ -236,21 +236,23 @@ function serverNow() { return Date.now() + (skew || 0); }
 
 // ------------------------------------------------------------------ codes and links
 // "SD-5369-27A1-CA81-AA03-K7Q2-M9XW-PT4B-N8CD" (from the player) -> "a-536927a1ca81aa03_K7Q2M9XWPT4BN8CD"
+// "SW-..." (the Windows agent) -> "w-..._..."
 function parseCode(s) {
   s = String(s || "").trim();
   const m = s.match(/#add=([^&\s]+)/);
   if (m) return parseAdd(m[1])[0] || null;
-  if (/^a-[0-9a-z]+_[A-Z0-9]{16}$/.test(s)) return { k: s, name: "" };
+  if (/^[aw]-[0-9a-z]+_[A-Z0-9]{16}$/.test(s)) return { k: s, name: "" };
   if (/#c=|:\/\/|onesupportdesk/i.test(s)) return null;     // a customer's link (or any address) is not a player's code
-  const raw = s.toUpperCase().replace(/^SD/, "").replace(/[^0-9A-Z]/g, "");
+  const win = /^SW/i.test(s);
+  const raw = s.toUpperCase().replace(/^S[DW]/, "").replace(/[^0-9A-Z]/g, "");
   if (raw.length < 24 || raw.length > 40) return null;
   const ck = raw.slice(-16), id = raw.slice(0, -16).toLowerCase();
   if (!/^[0-9a-f]+$/.test(id)) return null;                // the device part is hex
-  return { k: "a-" + id + "_" + ck, name: "" };
+  return { k: (win ? "w-" : "a-") + id + "_" + ck, name: "" };
 }
 function parseAdd(h) {
   return h.split(",").map(x => { const [k, n] = x.split("~"); return { k: decodeURIComponent(k || ""), name: decodeURIComponent(n || "") }; })
-          .filter(p => /^a-[0-9a-z]+_[A-Z0-9]{16}$/.test(p.k));
+          .filter(p => /^[aw]-[0-9a-z]+_[A-Z0-9]{16}$/.test(p.k));
 }
 function linkFor(f) { return PAGE + "#c=" + f.id; } // the customer's permanent link
 function linkForList(list) {
@@ -258,7 +260,7 @@ function linkForList(list) {
 }
 function codeFor(k) {
   const raw = (k.slice(2, k.indexOf("_")) + k.slice(k.indexOf("_") + 1)).toUpperCase();
-  return "SD" + raw.match(/.{1,4}/g).map(x => "-" + x).join("");
+  return (k[0] === "w" ? "SW" : "SD") + raw.match(/.{1,4}/g).map(x => "-" + x).join("");
 }
 
 // ------------------------------------------------------------------ live status (one stream per device)
@@ -406,7 +408,7 @@ function playerCard(p, ctx) {
     <div class="head" data-toggle>
       ${ctx === "admin" || (ctx === "customer" && p.pub) ? `<span class="grip" data-grip title="גררו כדי לשנות את הסדר"><i class="ti ti-grip-vertical"></i></span>` : ""}
       <span class="dot ${s.cls}"></span>
-      <div class="grow"><div class="name">${esc(p.name || r.n || "נגן")}</div><div class="state ${s.cls}">${esc(s.text)}</div></div>
+      <div class="grow"><div class="name">${k[0] === "w" ? `<i class="ti ti-brand-windows" title="מחשב Windows" style="color:var(--accent);margin-inline-end:4px"></i>` : ""}${esc(p.name || r.n || "נגן")}</div><div class="state ${s.cls}">${esc(s.text)}</div></div>
       <button class="icon-btn" title="שינוי שם" data-rename><i class="ti ti-pencil"></i></button>
       ${ctx === "admin" ? `<button class="icon-btn" title="עדכון קוד" data-recode><i class="ti ti-key"></i></button>` : ""}
       ${ctx === "admin" ? `<button class="icon-btn" title="מחיקה" data-del><i class="ti ti-trash"></i></button>` : ""}

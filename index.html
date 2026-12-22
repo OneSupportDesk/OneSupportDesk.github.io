@@ -49,6 +49,10 @@ button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
 .act:hover{background:#e5e7eb}
 .act i{font-size:22px}
 .act.blue{background:var(--soft);color:var(--accent)}
+.act.red{color:var(--bad)}
+.grp{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--sub);margin:14px 0 -4px}
+.grp i{font-size:16px}
+.prnline{background:#f3f4f6;border-radius:10px;padding:8px 12px;font-size:13px;margin-top:10px}
 .act.blue:hover{background:#dbe7ff}
 .act[disabled]{opacity:.4;cursor:default}
 .act .note{font-size:11px;color:var(--sub);font-weight:400}
@@ -400,6 +404,11 @@ const ACTIONS = [
   { do: "shot", icon: "ti-camera", label: "צילום מסך" },
   { do: "anydesk", icon: "ti-device-desktop-share", label: "הפעל AnyDesk מחדש" },
   { do: "agent", icon: "ti-lifebuoy", label: "פתח מערכת תמיכה", admin: true },   // the agent's own screen on the player (management only)
+  { do: "prnstatus", icon: "ti-printer", label: "בדוק סטטוס מדפסת", win: true },     // the Windows agent: its default printer
+  { do: "prntest", icon: "ti-file-check", label: "הדפס דף ניסיון", win: true },
+  { do: "prnopen", icon: "ti-adjustments", label: "הגדרות מדפסת", win: true },
+  { do: "prnclear", icon: "ti-trash-x", label: "נקה הדפסות ממתינות", win: true, red: true,
+    ask: r => "למחוק את כל ההדפסות שממתינות" + (r.prn ? " במדפסת " + r.prn : " במדפסת") + "?" },
 ];
 async function send(k, what) {
   const id = "w" + Date.now();
@@ -409,7 +418,7 @@ async function send(k, what) {
     if (!r.ok) throw new Error(r.status);
     pending[k] = { id, what, at: Date.now() };
     const slow = recs[k] && recs[k].mon === false;
-    toast("נשלח – הנגן יבצע תוך " + (slow ? "5 דקות" : "חצי דקה"));
+    toast("נשלח – " + (k[0] === "w" ? "המחשב" : "הנגן") + " יבצע תוך " + (slow ? "5 דקות" : "חצי דקה"));
     render();
     return id;
   } catch (e) { toast("לא נשלח – בדקו את החיבור לאינטרנט"); return null; }
@@ -419,7 +428,7 @@ function checkPending(k) {
   if (p && r && typeof r.cmd === "string" && r.cmd.indexOf(p.id) === 0) { p.done = true; }
 }
 async function action(k, a) {
-  if (a.ask && !(await ask(a.ask))) return;
+  if (a.ask && !(await ask(typeof a.ask === "function" ? a.ask(recs[k] || {}) : a.ask, a.red ? a.label : "אישור", !!a.red))) return;
   const id = await send(k, a.do);
   if (id && a.do === "shot") shot(k, id);
 }
@@ -471,16 +480,26 @@ function playerCard(p, ctx) {
     if (r.brt !== undefined) det.push(r.brt ? "בהירות מקסימום" : "בהירות רגילה");
     if (r.app) det.push("אפליקציה: " + esc(r.app));
     html += `<div class="details">${det.join(" · ")}</div>`;
+    const win = k[0] === "w";
     const pd = pending[k];
     if (pd) html += `<div class="${pd.done ? "done" : "details"}" style="margin-top:6px">${pd.done ? (k[0] === "w" ? "✓ המחשב ביצע: " : "✓ הנגן ביצע: ") : (k[0] === "w" ? "⏳ ממתין למחשב: " : "⏳ ממתין לנגן: ")}${esc((ACTIONS.find(a => a.do === pd.what) || {}).label || pd.what)}</div>`;
+    const btn = (a, i) => { const dis = a.app && !hasApp;
+      return `<button class="act${a.red ? " red" : ""}" data-act="${i}" ${dis ? "disabled title='לא נבחרה אפליקציה בנגן'" : ""}><i class="ti ${a.icon}"></i>${a.label}${dis ? `<span class="note">לא נבחרה אפליקציה</span>` : ""}</button>`; };
+    if (win) html += `<div class="grp"><i class="ti ti-device-desktop"></i>מחשב</div>`;
     html += `<div class="acts">`;
-    ACTIONS.forEach((a, i) => {
-      if (a.admin && ctx !== "admin") return;
-      const dis = a.app && !hasApp;
-      html += `<button class="act" data-act="${i}" ${dis ? "disabled title='לא נבחרה אפליקציה בנגן'" : ""}><i class="ti ${a.icon}"></i>${a.label}${dis ? `<span class="note">לא נבחרה אפליקציה</span>` : ""}</button>`;
-    });
+    ACTIONS.forEach((a, i) => { if (a.admin && ctx !== "admin") return; if (a.win) return; html += btn(a, i); });
     html += `<a class="act blue" ${ad ? `href="anydesk:${ad}"` : "disabled"} style="text-decoration:none"><i class="ti ti-plug-connected"></i>התחבר ב-AnyDesk${ad ? `<span class="note ltr">${ad.replace(/(\d)(?=(\d{3})+$)/g, "$1 ")}</span>` : ""}</a>`;
     html += `<button class="act" data-hist><i class="ti ti-history"></i>היסטוריה</button></div>`;
+    if (win) {                                        // the computer's default printer (checked when asked)
+      const ps = String(r.prs || ""), fresh = r.prct && Date.now() - Number(r.prct) < 1800000;
+      html += `<div class="grp"><i class="ti ti-printer"></i>מדפסת</div><div class="prnline">${r.prt
+        ? `${esc(r.prn || "אין מדפסת ברירת מחדל")} · <b style="color:var(--${r.prk ? "ok" : "bad"})">${r.prk ? "זמינה ✓" : "לא זמינה ✗"}</b>`
+          + `${ps && ps !== "זמינה" ? " · " + esc(ps.replace(/^זמינה · /, "")) : ""} · נבדק ${hm(Number(r.prt))}`
+          + `${fresh && r.prc ? `<br><span class="details">${esc(r.prc)} (${hm(Number(r.prct))})</span>` : ""}`
+        : "עוד לא נבדקה – \"בדוק סטטוס מדפסת\""}</div><div class="acts">`;
+      ACTIONS.forEach((a, i) => { if (a.win) html += btn(a, i); });
+      html += `</div>`;
+    }
   }
   return html + `</div>`;
 }

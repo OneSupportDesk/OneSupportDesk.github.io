@@ -68,6 +68,10 @@ input.in:focus{outline:2px solid #bfdbfe;border-color:var(--accent)}
 .toast.show{opacity:1}
 .modal{position:fixed;inset:0;background:rgba(17,24,39,.5);display:none;align-items:center;justify-content:center;z-index:50;padding:14px}
 .modal.show{display:flex}
+.ask{position:fixed;inset:0;background:rgba(17,24,39,.5);display:flex;align-items:center;justify-content:center;z-index:70;padding:14px}
+.ask .askbox{background:var(--card);border-radius:var(--r);padding:18px;width:100%;max-width:420px;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.ask h3{margin:0 0 8px;font-size:17px}.btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.tag{display:inline-block;font-size:12px;font-weight:500;padding:1px 8px;border-radius:999px;background:var(--warnbg);color:var(--warn);margin-inline-start:6px;vertical-align:middle}
 .box{background:#fff;border-radius:18px;padding:18px;max-width:560px;width:100%;max-height:90vh;overflow:auto}
 .box h2{font-size:18px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
 .box h2 .grow{flex:1}
@@ -162,6 +166,7 @@ function save(local) { if (admin) ensureIds(); binClean(); store.set("sd_players
 let bin = store.get("sd_bin", []);                  // [{at, p, from:{id,name}}] a player · [{at, f}] a whole customer
 const BIN_MS = 14 * 864e5;
 function binClean() { const n = bin.length; bin = bin.filter(x => x && Date.now() - x.at < BIN_MS); return n !== bin.length; }
+function supIn(s) { if (typeof s === "string" && /^[A-Z0-9]{10}$/.test(s) && s !== supId) { supId = s; store.set("sd_supid", s); supSent = ""; } }
 function binIn(b) { if (typeof b !== "string") return; try { const r = JSON.parse(b); if (Array.isArray(r)) { bin = r; binClean(); store.set("sd_bin", bin); } } catch (e) {} }
 function toBin(x) { x.at = Date.now(); bin.unshift(x); }
 // every customer has its own permanent link code; its players are published at /pub/<code> for the customer's page
@@ -170,7 +175,25 @@ function ensureIds() { let n = 0; folders.forEach(f => { if (!f.id) { f.id = rid
 const pubSent = {}, pubTs = store.get("sd_pubt", {});   // pubTs: id -> server time of the newest list we know for that customer
 let admDirty = 0;
 function pj(p) { const o = { k: p.k, name: p.name || "" }; if (p.ad) o.ad = String(p.ad); return o; }   // a player as saved / published
+const offSent = {};
+function publishOff(f) {                            // /pub/X<customer code> = {v:"1"} stopped, {v:"0"} works
+  if (!f.id) return;
+  const v = f.off ? "1" : "0"; if (offSent[f.id] === v) return;
+  fetch(DB + "/pub/X" + f.id + ".json", { method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ v, by: "a", t: { ".sv": "timestamp" } }) }).then(r => { if (r.ok) offSent[f.id] = v; }).catch(() => {});
+}
+let supSent = "";
+function publishSup() {                             // /pub/S<support code> = the customers (code + name), for the support link
+  if (!admin || !admKey) return;
+  if (!supId) { supId = rid(); store.set("sd_supid", supId); pushAdm(); return; }
+  const v = JSON.stringify(folders.filter(f => f.id).map(f => [f.id, f.name])), sig = supId + "|" + v;
+  if (supSent === sig) return;
+  fetch(DB + "/pub/S" + supId + ".json", { method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ v, by: "a", t: { ".sv": "timestamp" } }) }).then(r => { if (r.ok) supSent = sig; }).catch(() => {});
+}
 function publishAll() {
+  publishSup();
+  folders.forEach(publishOff);
   folders.forEach(f => {
     const v = JSON.stringify(f.players.map(pj)), sig = f.name + "|" + v;
     if (pubSent[f.id] === sig) return;
@@ -199,9 +222,13 @@ async function pullPubs() {
   } finally { pullPubs.on = 0; }
   if (changed) { save(); rewatch(); render(); }
 }
-function unpublish(id) { if (id) fetch(DB + "/pub/" + id + ".json", { method: "DELETE" }).catch(() => {}); }
+function unpublish(id) { if (!id) return; delete offSent[id]; ["", "X"].forEach(x => fetch(DB + "/pub/" + x + id + ".json", { method: "DELETE" }).catch(() => {})); }
 // the customer's side: the list from the link + players the customer added himself
 let custCode = store.get("sd_cust", ""), pubList = [], pubStream = null, pubName = store.get("sd_cname", "");
+let custOff = false, custOffKnown = false;          // the management stopped the service for this customer: /pub/X<code>
+let supCode = "", supList = [], supT = null;       // the support link (#s=<code>): all the customers, with a customer's rights
+let supId = store.get("sd_supid", "");             // management: this management's support link code (synced in /adm)
+const OFF_MSG = "המערכת בעדכון. במידה והבעיה ממשיכה, פנה לשירות לקבלת תמיכה.";
 const names = store.get("sd_names", {}), hidden = store.get("sd_hide", []);
 function pushPub() {                               // the customer changed his list: save it for everyone (and the management)
   if (!custCode) return; pubDirty = Date.now();
@@ -210,25 +237,41 @@ function pushPub() {                               // the customer changed his l
     .then(async r => { if (!r.ok) throw 0; const b = await r.json(); pubT = Number(b.t); pubDirty = 0; }).catch(() => toast("השינוי לא נשמר – בדקו את החיבור"));
 }
 function custList() {
-  if (custCode) return pubList.map(p => Object.assign(pj(p), { pub: true }));
+  if (custCode) return custOff || !custOffKnown ? [] : pubList.map(p => Object.assign(pj(p), { pub: true }));
   if (!admin) return [];
   const out = pubList.filter(p => hidden.indexOf(p.k) < 0).map(p => ({ k: p.k, name: names[p.k] != null ? names[p.k] : p.name, pub: true }));
   players.forEach(p => { if (!out.some(x => x.k === p.k)) out.push(p); });
   return out;
 }
 let pubT = null, pubDirty = 0;
-function watchPub() { pubT = null; if (!admin && custCode) pollPub(); }
+function watchPub() { pubT = null; if (!admin && custCode) pollPub(); if (!admin && supCode) pollSup(); }
+async function pollSup() {
+  if (admin || !supCode || paused) return;
+  try {
+    const r = await fetch(DB + "/pub/S" + supCode + ".json"); if (!r.ok) return;
+    const d = await r.json();
+    if (!d) { if (supT !== 0) { supT = 0; supList = []; render(); } return; }
+    if (Number(d.t) === supT) return;
+    supT = Number(d.t);
+    try { supList = JSON.parse(d.v || "[]"); } catch (e) { supList = []; }
+    render();
+  } catch (e) {}
+}
 async function pollPub() {
   if (admin || !custCode || paused || Date.now() - pubDirty < 5000) return;
   try {
-    const r = await fetch(DB + "/pub/" + custCode + ".json"); if (!r.ok) return;
-    const d = await r.json();
+    const code = custCode;
+    const [r, x] = await Promise.all([fetch(DB + "/pub/" + code + ".json"), fetch(DB + "/pub/X" + code + ".json")]);
+    if (!r.ok || !x.ok || code !== custCode) return;
+    const d = await r.json(), o = await x.json();
+    const off = !!(o && o.v === "1");
+    if (off !== custOff || !custOffKnown) { custOff = off; custOffKnown = true; rewatch(); render(); }
     if (admin || Date.now() - pubDirty < 5000) return;
     if (!d) { if (pubT !== 0) { pubT = 0; pubList = []; toast("הקישור הוחלף – בקשו קישור חדש"); rewatch(); render(); } return; }
     if (Number(d.t) === pubT) return;
     pubT = Number(d.t);
     try { pubList = d.v ? JSON.parse(d.v) : []; } catch (x) { pubList = []; }
-    if (d.n) { pubName = d.n; store.set("sd_cname", pubName); }
+    if (d.n) { pubName = d.n; if (!supCode) store.set("sd_cname", pubName); }
     rewatch(); render();
   } catch (e) {}
 }
@@ -295,7 +338,7 @@ async function poll(k, full) {
     checkPending(k);
   } catch (e) {} finally { delete busy[k]; if (streams[k]) render(); }
 }
-function pollAll(full) { if (paused) return; Object.keys(streams).forEach(k => poll(k, full)); if (admin) pullPubs(); else pollPub(); }
+function pollAll(full) { if (paused) return; Object.keys(streams).forEach(k => poll(k, full)); if (admin) pullPubs(); else { pollPub(); pollSup(); } }
 setInterval(() => pollAll(false), 10000);
 // the customer's page: no use for a minute (or in the background) = pause; a touch = continue
 function idleCheck() {
@@ -374,7 +417,7 @@ function checkPending(k) {
   if (p && r && typeof r.cmd === "string" && r.cmd.indexOf(p.id) === 0) { p.done = true; }
 }
 async function action(k, a) {
-  if (a.ask && !confirm(a.ask)) return;
+  if (a.ask && !(await ask(a.ask))) return;
   const id = await send(k, a.do);
   if (id && a.do === "shot") shot(k, id);
 }
@@ -497,9 +540,10 @@ function render() {
   const offAll = allPlayers().filter(p => status(p.k).cls === "off").length;
   $("#summary").textContent = list.length ? `${on} מחוברים${off ? " · " + off + " לא מחוברים" : ""}` : "";
   document.title = (offAll ? "(" + offAll + ") " : "") + (admin ? "ניהול נגנים" : "הנגנים שלי");
-  $("#title").textContent = inFolder ? folders[selFolder].name : (admin ? "ניהול נגנים" : (custCode && pubName) || "הנגנים שלי");
-  $("#backBtn").style.display = inFolder ? "" : "none";
-  $("#logo").style.display = inFolder ? "none" : "";
+  const inSup = !admin && supCode && custCode;
+  $("#title").textContent = inFolder ? folders[selFolder].name : (admin ? "ניהול נגנים" : inSup ? pubName || "לקוח" : supCode ? "כל הלקוחות" : (custCode && pubName) || "הנגנים שלי");
+  $("#backBtn").style.display = inFolder || inSup ? "" : "none";
+  $("#logo").style.display = inFolder || inSup ? "none" : "";
   $("#addTxt").textContent = admin && !inFolder ? "הוסף לקוח" : "הוסף נגן";
   $("#addBtn").querySelector("i").className = "ti " + (admin && !inFolder ? "ti-folder-plus" : "ti-scan");
   $("#addBtn").style.display = !admin || !admKey ? "none" : "";   // adding and removing players: only the management
@@ -515,6 +559,12 @@ function render() {
     $("#topExtra").innerHTML = "";
   }
   if (admin) return renderAdmin();
+  if (supCode && !custCode) return renderSupport();
+  if (custCode && !custOffKnown) { $("#main").innerHTML = `<div class="card empty"><i class="ti ti-loader-2"></i>טוען…</div>`; return; }
+  if (custCode && custOff) {                         // the management stopped the service: only the message
+    $("#main").innerHTML = `<div class="card empty"><i class="ti ti-tool"></i><b>${OFF_MSG}</b></div>`;
+    return;
+  }
   if (!custCode) {                                    // no customer link on this device: nothing to show or add
     $("#main").innerHTML = `<div class="card empty"><i class="ti ti-link"></i><b>כדי לראות את הנגנים שלכם</b><br>
       פתחו את הקישור שקיבלתם מהתמיכה</div>`;
@@ -526,6 +576,13 @@ function render() {
     return;
   }
   $("#main").innerHTML = installBar() + sorted(custList()).map(p => playerCard(p, "customer")).join("");
+}
+
+function renderSupport() {                          // the support link: all the customers; inside one = the customer's page
+  if (supT === null) { $("#main").innerHTML = `<div class="card empty"><i class="ti ti-loader-2"></i>טוען…</div>`; return; }
+  if (!supList.length) { $("#main").innerHTML = `<div class="card empty"><i class="ti ti-link-off"></i><b>${supT === 0 ? "הקישור הוחלף" : "עוד אין לקוחות"}</b>${supT === 0 ? "<br>בקשו קישור חדש" : ""}</div>`; return; }
+  $("#main").innerHTML = `<div class="cards">${supList.map(([id, n], i) => `<div class="card cust" data-supc="${i}" role="button" tabindex="0"><span class="ic"><i class="ti ti-folder"></i></span>
+      <span class="grow"><span class="name" style="display:block">${esc(n)}</span></span><i class="ti ti-chevron-left" style="color:var(--sub)"></i></div>`).join("")}</div>`;
 }
 
 function renderLogin() {
@@ -558,19 +615,23 @@ function renderAdmin() {
       const cnt = !x.players.length ? "אין עדיין נגנים"
         : `<span class="dot on"></span>${onN} מחוברים${offN ? ` <span class="dot off"></span><span class="b">${offN} לא מחוברים</span>` : ""}${disN ? ` · ${disN} מושבתים` : ""}`;
       return `<div class="card cust ${offN ? "bad" : ""}" data-folder="${i}" role="button" tabindex="0">${q ? "" : `<span class="grip" data-grip title="גררו כדי לשנות את הסדר"><i class="ti ti-grip-vertical"></i></span>`}<span class="ic"><i class="ti ti-folder"></i></span>
-        <span class="grow"><span class="name" style="display:block">${esc(x.name)}</span><span class="cnt">${cnt}</span></span>
+        <span class="grow"><span class="name" style="display:block">${esc(x.name)}${x.off ? `<span class="tag">שירות מושבת</span>` : ""}</span><span class="cnt">${cnt}</span></span>
         <button class="icon-btn" title="העתק קישור ללקוח" data-copyf="${i}"><i class="ti ti-copy"></i></button>
         <i class="ti ti-chevron-left" style="color:var(--sub)"></i></div>`;
     }).join("");
-    $("#main").innerHTML = installBar() + (folders.length > 6 ? `<div class="row" style="margin-bottom:10px"><input class="in" id="findIn" placeholder="חיפוש לקוח" value="${esc(q)}"></div>` : "")
+    const allOff = folders.every(x => x.off);
+    const bar = `<div class="row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap"><button class="btn" data-copysup><i class="ti ti-copy"></i> העתק קישור לתמיכה</button>
+      <button class="btn" data-offall><i class="ti ti-${allOff ? "player-play" : "tool"}"></i> ${allOff ? "החזר שירות לכל הלקוחות" : "השבת לכל הלקוחות"}</button></div>`;
+    $("#main").innerHTML = installBar() + bar + (folders.length > 6 ? `<div class="row" style="margin-bottom:10px"><input class="in" id="findIn" placeholder="חיפוש לקוח" value="${esc(q)}"></div>` : "")
       + `<div class="cards">${cards || `<div class="details">לא נמצא לקוח בשם הזה</div>`}</div>`;
     const fi = $("#findIn");
     if (fi) { fi.oninput = () => render(); if (focused) { fi.focus(); fi.setSelectionRange(fi.value.length, fi.value.length); } }
     return;
   }
-  let html = `<div class="card"><div class="row"><span class="grow details" style="margin:0">${f.players.length} נגנים</span>
-      <button class="btn" data-copylink><i class="ti ti-copy"></i> העתק קישור</button>
-      </div><div class="details ltr" style="text-align:right;margin-top:6px">${f.id ? esc(linkFor(f)) : "מכין קישור…"}</div></div>`;
+  let html = `<div class="card"><div class="row" style="flex-wrap:wrap;gap:8px"><span class="grow details" style="margin:0">${f.players.length} נגנים</span>
+      <button class="btn" data-copylink><i class="ti ti-copy"></i> העתק קישור ללקוח</button>
+      <button class="btn" data-offf><i class="ti ti-${f.off ? "player-play" : "tool"}"></i> ${f.off ? "החזר שירות" : "השבת שירות"}</button>
+      </div>${f.off ? `<div class="details" style="margin-top:8px;color:var(--warn)"><i class="ti ti-tool"></i> השירות מושבת – הלקוח (וגם התמיכה) רואים רק: "${OFF_MSG}"</div>` : ""}</div>`;
   html += f.players.length ? sorted(f.players).map(p => playerCard(p, "admin")).join("")
                            : `<div class="card empty pl"><i class="ti ti-qrcode"></i>לחצו "הוסף נגן" – סריקה או הדבקת קוד מהנגן</div>`;
   $("#main").innerHTML = html;
@@ -598,6 +659,36 @@ function addPlayers(list, folderIdx) {
 }
 
 // ------------------------------------------------------------------ dialogs
+// A small window of the page itself (not the browser's "the site says…"). fields -> the values, or null = cancelled.
+function dlg({ title = "", text = "", fields = null, ok = "אישור", cancel = "ביטול", danger = false }) {
+  return new Promise(res => {
+    const o = document.createElement("div"); o.className = "ask";
+    o.innerHTML = `<div class="askbox">${title ? `<h3>${esc(title)}</h3>` : ""}${text ? `<div class="details" style="white-space:pre-line;margin:0 0 10px;font-size:15px;color:var(--ink)">${esc(text)}</div>` : ""}
+      ${(fields || []).map((f, i) => `${f.label ? `<div class="details" style="margin:8px 0 4px">${esc(f.label)}</div>` : ""}<input class="in${f.ltr ? " ltr" : ""}" data-f="${i}" type="${f.type || "text"}" ${f.ro ? "readonly" : ""}
+        placeholder="${esc(f.ph || "")}" value="${esc(f.value == null ? "" : f.value)}" style="width:100%${f.ltr ? ";text-align:right" : ""}">`).join("")}
+      <div class="err" data-err></div>
+      <div class="row" style="margin-top:12px;gap:8px"><button class="btn ${danger ? "danger" : "pri"}" data-ok>${esc(ok)}</button>${cancel ? `<button class="btn" data-no>${esc(cancel)}</button>` : ""}</div></div>`;
+    document.body.appendChild(o);
+    const ins = [...o.querySelectorAll("[data-f]")], none = fields ? null : false;
+    const key = e => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(none); }
+      else if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); go(); }
+    };
+    const done = v => { document.removeEventListener("keydown", key, true); o.remove(); res(v); };
+    const go = () => {
+      const vals = ins.map(i => i.value);
+      for (let i = 0; i < ins.length; i++) { const m = fields[i].check && fields[i].check(vals[i]); if (m) { o.querySelector("[data-err]").textContent = m; ins[i].focus(); return; } }
+      done(fields ? vals : true);
+    };
+    document.addEventListener("keydown", key, true);
+    o.querySelector("[data-ok]").onclick = go;
+    if (o.querySelector("[data-no]")) o.querySelector("[data-no]").onclick = () => done(none);
+    o.addEventListener("click", e => { e.stopPropagation(); if (e.target === o) done(none); });
+    setTimeout(() => { const f = ins[0] || o.querySelector("[data-ok]"); f.focus(); if (ins[0]) ins[0].select(); }, 30);
+  });
+}
+const ask = (text, ok, danger) => dlg({ text, ok: ok || "אישור", danger });
+const askText = (title, value, more) => dlg(Object.assign({ title, fields: [Object.assign({ value }, more || {})] })).then(v => v && v[0]);
 function modal(html) { $("#box").innerHTML = html; $("#modal").classList.add("show"); }
 function closeModal() { stopScan(); $("#modal").classList.remove("show"); $("#box").innerHTML = ""; }
 $("#modal").addEventListener("click", e => { if (e.target.id === "modal" || e.target.closest("[data-close]")) closeModal(); });
@@ -671,29 +762,31 @@ function showHistory(k) {
     ${evRows ? `<b style="display:block;margin-top:12px">פעולות אחרונות בנגן</b><table class="hist">${evRows}</table>` : ""}
     ${from ? `<div class="details">מוצג מאז האיפוס ב-${hm(from)} (בדפדפן הזה)</div>` : r.since ? `<div class="details">נמדד מאז ${hm(Number(r.since))}</div>` : ""}
     <div class="row" style="margin-top:12px"><button class="btn" id="hReset"><i class="ti ti-eraser"></i> איפוס היסטוריה</button></div>`);
-  $("#hReset").onclick = () => {
-    if (!confirm("לאפס את ההיסטוריה של הנגן הזה? (רק בתצוגה בדפדפן הזה)")) return;
+  $("#hReset").onclick = async () => {
+    if (!(await ask("לאפס את ההיסטוריה של הנגן הזה? (רק בתצוגה בדפדפן הזה)", "איפוס"))) return;
     const h = store.get("sd_hreset", {}); h[k] = serverNow(); store.set("sd_hreset", h); showHistory(k);
   };
 }
 
 // ------------------------------------------------------------------ clicks
-document.addEventListener("click", e => {
+document.addEventListener("click", async e => {
   if (e.target.closest("[data-grip]")) return;       // the drag handle is not a click
-  const t = e.target.closest("button, a, [data-toggle], [data-folder]"); if (!t) return;
+  const t = e.target.closest("button, a, [data-toggle], [data-folder], [data-supc]"); if (!t) return;
   const card = t.closest("[data-k]"), k = card && card.dataset.k;
   if (t.matches("[data-act]")) { if (t.disabled) return; return action(k, ACTIONS[+t.dataset.act]); }
   if (t.matches("[data-hist]")) return showHistory(k);
-  if (t.matches("[data-rename]")) { const p = findP(k); if (!p) return; const n = prompt("שם לנגן:", p.name || (recs[k] || {}).n || ""); if (n == null) return;
-    if (p.pub) { const x = pubList.find(q => q.k === k); if (x) x.name = n.trim(); pushPub(); } else p.name = n.trim();
-    if (admin) {                                    // the AnyDesk number by hand (when the player couldn't read its own)
-      const a = prompt("מספר AnyDesk של הנגן (ריק = מה שהנגן מזהה לבד):", p.ad || "");
-      if (a != null) { const d = a.replace(/\D/g, ""); if (d && (d.length < 9 || d.length > 10)) toast("מספר AnyDesk הוא 9–10 ספרות – לא נשמר"); else if (d) p.ad = d; else delete p.ad; }
-    }
+  if (t.matches("[data-rename]")) { const p = findP(k); if (!p) return;
+    const fields = [{ label: "שם", value: p.name || (recs[k] || {}).n || "" }];
+    if (admin) fields.push({ label: "מספר AnyDesk (ריק = מה שהנגן מזהה לבד)", value: p.ad || "", ltr: true,   // by hand, when the player couldn't read its own
+      check: v => { const d = v.replace(/\D/g, ""); return d && (d.length < 9 || d.length > 10) ? "מספר AnyDesk הוא 9–10 ספרות" : ""; } });
+    const v = await dlg({ title: "שינוי שם", fields, ok: "שמור" }); if (!v) return;
+    const n = v[0].trim();
+    if (p.pub) { const x = pubList.find(q => q.k === k); if (x) x.name = n; pushPub(); } else p.name = n;
+    if (admin) { const d = v[1].replace(/\D/g, ""); if (d) p.ad = d; else delete p.ad; }
     save(); return render(); }
-  if (t.matches("[data-recode]")) { const c = prompt("הדביקו את הקוד החדש של הנגן (אחרי \"החלף קישור\"):"); if (!c) return;
+  if (t.matches("[data-recode]")) { const c = await askText("הדביקו את הקוד החדש של הנגן (אחרי \"החלף קישור\")", "", { ltr: true }); if (!c) return;
     const n = parseCode(c); if (!n) return toast("הקוד לא תקין"); const p = findP(k); if (!p) return; const old = p.k; p.k = n.k; if (!allPlayers().some(x => x.k === old)) unwatch(old); save(); rewatch(); render(); return toast("הקוד עודכן"); }
-  if (t.matches("[data-del]")) { if (!admin) return; const p = findP(k); if (!p) return; if (!confirm("להסיר את " + (p.name || "הנגן") + " מהרשימה?")) return;
+  if (t.matches("[data-del]")) { if (!admin) return; const p = findP(k); if (!p) return; if (!(await ask("להסיר את " + (p.name || "הנגן") + " מהרשימה?", "הסר", true))) return;
     if (p.pub) { pubList = pubList.filter(q => q.k !== k); pushPub(); rewatch(); return render(); }
     const arr = listOf(k), f = folders.find(x => x.players === arr);
     toBin({ p: pj(p), from: { id: f ? f.id : "", name: f ? f.name : "" } });
@@ -703,32 +796,48 @@ document.addEventListener("click", e => {
   if (t.matches("[data-admlogin]")) return admLogin();
   if (t.matches("[data-admcode]")) return admMenu();
   if (t.matches("[data-backadm]")) { if (pubStream) { pubStream.close(); pubStream = null; } admin = true; selFolder = -1; rewatch(); admWatch(); return render(); }
-  if (t.matches("[data-renfolder]")) { const f = folders[selFolder]; const n = prompt("שם הלקוח:", f.name); if (n && n.trim()) { f.name = n.trim(); save(); render(); } return; }
-  if (t.matches("[data-delfolder]")) { const f = folders[selFolder]; if (!confirm("להעביר את " + f.name + " לסל המחזור?\nהקישור של הלקוח יפסיק לעבוד עד שתשחזרו (אפשר לשחזר במשך שבועיים).")) return;
+  if (t.matches("[data-renfolder]")) { const f = folders[selFolder]; const n = await askText("שם הלקוח", f.name); if (n && n.trim()) { f.name = n.trim(); save(); render(); } return; }
+  if (t.matches("[data-delfolder]")) { const f = folders[selFolder]; if (!(await ask("להעביר את " + f.name + " לסל המחזור?\nהקישור של הלקוח יפסיק לעבוד עד שתשחזרו (אפשר לשחזר במשך שבועיים).", "העבר לסל", true))) return;
     toBin({ f: JSON.parse(JSON.stringify(f)) }); unpublish(f.id); folders.splice(selFolder, 1); selFolder = -1; save(); rewatch(); toast("הלקוח הועבר לסל המחזור"); return render(); }
   if (t.matches("[data-bin]")) return binDialog();
   if (t.matches("[data-newlink]")) { const f = folders[selFolder];
-    if (!confirm("להחליף את הקישור של " + f.name + "? הקישור הישן יפסיק לעבוד.")) return;
+    if (!(await ask("להחליף את הקישור של " + f.name + "? הקישור הישן יפסיק לעבוד.", "החלף קישור", true))) return;
     unpublish(f.id); delete pubSent[f.id]; f.id = rid(); save(); render(); return toast("נוצר קישור חדש"); }
   if (t.matches("[data-copyf]")) { e.stopPropagation(); return copyLink(folders[+t.dataset.copyf]); }
   if (t.matches("[data-copylink]")) { return copyLink(folders[selFolder]); }
+  if (t.matches("[data-copysup]")) { if (!supId) { publishSup(); return toast("מכין קישור… נסו שוב בעוד רגע"); } return copyText(PAGE + "#s=" + supId, "הקישור לתמיכה הועתק – כל הלקוחות, עם הרשאות של לקוח"); }
+  if (t.matches("[data-offf]")) { const f = folders[selFolder];
+    if (!f.off && !(await ask("להשבית את השירות ל" + f.name + "?\nהלקוח (וגם התמיכה) יראו רק: \"" + OFF_MSG + "\"\nהנגנים ממשיכים לעבוד כרגיל.", "השבת", true))) return;
+    f.off = !f.off; if (!f.off) delete f.off; save(); publishOff(f); render(); return toast(f.off ? "השירות ל" + f.name + " הושבת" : "השירות ל" + f.name + " חזר"); }
+  if (t.matches("[data-offall]")) { const allOff = folders.every(x => x.off);
+    if (!(await ask(allOff ? "להחזיר את השירות לכל הלקוחות?" : "להשבית את השירות לכל הלקוחות?\nכולם (וגם התמיכה) יראו רק: \"" + OFF_MSG + "\"", allOff ? "החזר לכולם" : "השבת לכולם", !allOff))) return;
+    folders.forEach(x => { if (allOff) delete x.off; else x.off = true; }); save(); folders.forEach(publishOff); render();
+    return toast(allOff ? "השירות חזר לכל הלקוחות" : "השירות הושבת לכל הלקוחות"); }
+  if (t.matches("[data-supc]")) { const c = supList[+t.dataset.supc]; if (!c) return;   // support: into one customer
+    custCode = c[0]; pubName = c[1]; pubList = []; pubT = null; custOff = false; custOffKnown = false;
+    window.scrollTo(0, 0); rewatch(); render(); pollPub(); return; }
   if (false) { const f = folders[selFolder];
     navigator.clipboard.writeText(linkFor(f)).then(() => toast("הקישור הועתק – רק הנגנים של " + f.name)); return; }
   if (t.matches("[data-wa]")) { const f = folders[selFolder]; if (!f.players.length) return toast("אין נגנים בתיקייה");
     const msg = "שלום, זה הקישור לנגנים שלכם – אפשר לראות אם הם מחוברים ולהפעיל מחדש מרחוק:\n" + linkFor(f);
     window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank"); return; }
 });
-$("#addBtn").onclick = () => {
+$("#addBtn").onclick = async () => {
   if (!admin || folders[selFolder]) return addDialog();
-  const n = prompt("שם הלקוח:"); if (!n || !n.trim()) return;
+  const n = await askText("שם הלקוח החדש", ""); if (!n || !n.trim()) return;
   folders.push({ name: n.trim(), players: [] }); selFolder = folders.length - 1; save(); render();
 };
-$("#backBtn").onclick = () => { selFolder = -1; render(); };
+$("#backBtn").onclick = () => {
+  if (!admin && supCode && custCode) { custCode = ""; pubList = []; pubT = null; custOff = false; custOffKnown = false; rewatch(); window.scrollTo(0, 0); return render(); }
+  selFolder = -1; render();
+};
+function copyText(l, msg) {
+  (navigator.clipboard ? navigator.clipboard.writeText(l) : Promise.reject()).then(() => toast(msg))
+    .catch(() => dlg({ title: "העתיקו את הקישור", fields: [{ value: l, ro: true, ltr: true }], ok: "סגור", cancel: "" }));
+}
 function copyLink(f) {
   if (!f || !f.id) return toast("מכין קישור… נסו שוב בעוד רגע");
-  const l = linkFor(f);
-  (navigator.clipboard ? navigator.clipboard.writeText(l) : Promise.reject()).then(() => toast("הקישור של " + f.name + " הועתק"))
-    .catch(() => prompt("העתיקו את הקישור:", l));
+  copyText(linkFor(f), "הקישור של " + f.name + " הועתק");
 }
 
 // ------------------------------------------------------------------ management code: one list for every admin device
@@ -758,14 +867,15 @@ async function admLogin() {
     if (d && d.rk) return masterLogin(key, d);        // the master code
     if (!d && code.length < 8) { err.textContent = "הקוד לא נכון"; return; }
     if (!d) {
-      if (!confirm("עוד אין ניהול עם הקוד הזה.\nליצור ניהול חדש עם הקוד הזה? (שמרו אותו – הוא ישמש בכל מכשירי הניהול)")) { err.textContent = ""; return; }
+      if (!(await ask("עוד אין ניהול עם הקוד הזה.\nליצור ניהול חדש עם הקוד הזה? (שמרו אותו – הוא ישמש בכל מכשירי הניהול)", "צור ניהול"))) { err.textContent = ""; return; }
     } else {
       let remote = []; try { remote = JSON.parse(d.v || "[]"); } catch (e) {}
       folders = mergeFolders(remote, folders);       // what this device had before is kept too
       const lb = bin; binIn(d.b); lb.forEach(x => { if (!bin.some(y => y.at === x.at)) bin.push(x); });
+      supIn(d.s);
     }
     admKey = key; store.set("sd_adm", key);
-    save(true); await putAdm(); rewatch(); admWatch(); render();
+    save(true); await putAdm(); rewatch(); admWatch(); render(); publishAll();
     toast(d ? "נכנסת לניהול" : "הניהול נוצר");
     if (pendingAdd) { const l = pendingAdd; pendingAdd = null;     // the QR that was scanned before the login
       history.replaceState(null, "", "#add=" + l.map(x => encodeURIComponent(x.k) + "~" + encodeURIComponent(x.name || "")).join(",")); readHash(); }
@@ -775,7 +885,7 @@ async function admLogin() {
 async function mirrorMaster() {                    // on the owner's devices: every change also goes to the master's copy
   if (!masterKey || !admKey) return;
   try { await fetch(DB + "/adm/" + masterKey + ".json", { method: "PUT", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ v: JSON.stringify(folders), b: JSON.stringify(bin), rk: admKey, t: { ".sv": "timestamp" } }) }); } catch (e) {}
+    body: JSON.stringify({ v: JSON.stringify(folders), b: JSON.stringify(bin), s: supId, rk: admKey, t: { ".sv": "timestamp" } }) }); } catch (e) {}
 }
 async function masterLogin(mk, d) {
   masterKey = mk; store.set("sd_master", mk);
@@ -784,9 +894,9 @@ async function masterLogin(mk, d) {
   if (reg && typeof reg.v === "string") {            // the regular list is there: work on it as usual
     admKey = d.rk; store.set("sd_adm", admKey);
     try { folders = JSON.parse(reg.v); } catch (e) {}
-    binIn(reg.b);
+    binIn(reg.b); supIn(reg.s);
     admT = Number(reg.t) || 0; store.set("sd_adm_t", admT);
-    save(true); rewatch(); admWatch(); render(); toast("נכנסת עם קוד המאסטר");
+    save(true); rewatch(); admWatch(); render(); publishAll(); toast("נכנסת עם קוד המאסטר");
     return;
   }
   try { folders = JSON.parse(d.v || "[]"); } catch (e) { folders = []; }   // the regular code was changed / deleted: take the copy back
@@ -795,8 +905,7 @@ async function masterLogin(mk, d) {
   await masterNewCode("הקוד הרגיל הוחלף או נמחק. קבעו קוד רגיל חדש (לפחות 8 תווים) – כל מי שבניהול יצטרך אותו:");
 }
 async function masterNewCode(msg) {
-  let c = prompt(msg || "קוד רגיל חדש (לפחות 8 תווים):");
-  while (c != null && c.trim().length < 8) c = prompt("לפחות 8 תווים. קוד רגיל חדש:");
+  const c = await askText(msg || "קוד רגיל חדש (לפחות 8 תווים)", "", { type: "password", check: v => v.trim().length < 8 ? "לפחות 8 תווים" : "" });
   if (c == null) return false;
   const key = await admKeyOf(c.trim()), old = admKey;
   if (!(await putAdm(key))) { toast("לא הצליח – בדקו את החיבור"); return false; }
@@ -817,12 +926,12 @@ function binDialog() {
     <div class="details" style="margin:0 0 10px">מה שנמחק נשמר כאן שבועיים, ואז נמחק לבד.</div>
     ${rows || `<div class="details">הסל ריק</div>`}
     ${bin.length ? `<div class="row" style="margin-top:14px"><button class="btn" data-binempty style="color:var(--bad)"><i class="ti ti-trash-x"></i> רוקן את הסל (מחיקה לצמיתות)</button></div>` : ""}`);
-  $("#box").onclick = e => {
+  $("#box").onclick = async e => {
     const b = e.target.closest("[data-binrest],[data-bindel],[data-binempty]"); if (!b) return;
-    if (b.matches("[data-binempty]")) { if (!confirm("למחוק לצמיתות את כל מה שבסל? אי אפשר לבטל.")) return; bin = []; }
+    if (b.matches("[data-binempty]")) { if (!(await ask("למחוק לצמיתות את כל מה שבסל? אי אפשר לבטל.", "מחק הכל", true))) return; bin = []; }
     else {
       const i = +(b.dataset.binrest != null ? b.dataset.binrest : b.dataset.bindel), x = bin[i]; if (!x) return;
-      if (b.matches("[data-bindel]")) { if (!confirm("למחוק לצמיתות? אי אפשר לבטל.")) return; }
+      if (b.matches("[data-bindel]")) { if (!(await ask("למחוק לצמיתות? אי אפשר לבטל.", "מחק", true))) return; }
       else if (x.f) {                               // a whole customer: back with its own link
         const same = folders.find(f => f.id === x.f.id);
         if (same) x.f.players.forEach(p => { if (!same.players.some(q => q.k === p.k)) same.players.push(p); }); else folders.push(x.f);
@@ -855,7 +964,7 @@ function admWatch() {
     if (v && typeof v.v === "string" && Number(v.t) > admT && !pushing) {
       admT = Number(v.t); store.set("sd_adm_t", admT);
       try { folders = JSON.parse(v.v); } catch (x) {}
-      binIn(v.b);
+      binIn(v.b); supIn(v.s);
       if (ensureIds()) { save(); } else save(true);   // a customer without its permanent link: made and saved now
       mirrorMaster();
       rewatch();
@@ -871,7 +980,7 @@ async function putAdm(key) {                  // the whole list, stamped with th
   pushing = true;
   try {
     const r = await fetch(DB + "/adm/" + (key || admKey) + ".json", { method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ v: JSON.stringify(folders), b: JSON.stringify(bin), t: { ".sv": "timestamp" } }) });
+      body: JSON.stringify({ v: JSON.stringify(folders), b: JSON.stringify(bin), s: supId, t: { ".sv": "timestamp" } }) });
     if (!r.ok) throw new Error(r.status);
     const back = await r.json();
     admT = Number(back.t) || admT; store.set("sd_adm_t", admT);
@@ -892,7 +1001,13 @@ function admMenu() {
     <div class="row"><input class="in" id="newCode" type="password" autocomplete="new-password" placeholder="קוד חדש (לפחות 8 תווים)">
       <button class="btn pri" id="doNew"><i class="ti ti-check"></i> החלף קוד</button></div>
     <div class="err" id="newErr"></div>
-    <div class="row" style="margin-top:14px"><button class="btn" id="doOut"><i class="ti ti-logout"></i> יציאה מהניהול במכשיר הזה</button></div>`);
+    <div class="row" style="margin-top:14px"><button class="btn" id="doSup"><i class="ti ti-refresh"></i> החלף קישור לתמיכה</button></div>
+    <div class="row" style="margin-top:10px"><button class="btn" id="doOut"><i class="ti ti-logout"></i> יציאה מהניהול במכשיר הזה</button></div>`);
+  $("#doSup").onclick = async () => {
+    if (!(await ask("להחליף את הקישור לתמיכה? הקישור הישן יפסיק לעבוד, וצריך לשלוח לתמיכה את החדש.", "החלף קישור", true))) return;
+    if (supId) fetch(DB + "/pub/S" + supId + ".json", { method: "DELETE" }).catch(() => {});
+    supId = rid(); store.set("sd_supid", supId); supSent = ""; pushAdm(); closeModal(); toast("נוצר קישור חדש לתמיכה – \"העתק קישור לתמיכה\" בדף הבית");
+  };
   if (!masterKey) {                                  // without the master code no one changes the regular code
     const nb = $("#doNew").closest(".row"); nb.innerHTML = `<input class="in" id="mCode" type="password" autocomplete="new-password" placeholder="קוד מאסטר (רק לבעלים)">
       <button class="btn" id="doMaster"><i class="ti ti-shield-lock"></i> הגדר קוד מאסטר</button>`;
@@ -905,7 +1020,7 @@ function admMenu() {
   } else $("#doNew").onclick = async () => {
     const c = $("#newCode").value.trim();
     if (c.length < 8) { $("#newErr").textContent = "לפחות 8 תווים"; return; }
-    if (!confirm("להחליף את קוד הניהול?")) return;
+    if (!(await ask("להחליף את קוד הניהול?", "החלף קוד"))) return;
     try {
       const key = await admKeyOf(c), old = admKey;
       if (!(await putAdm(key))) throw new Error("put");
@@ -914,8 +1029,8 @@ function admMenu() {
       closeModal(); toast("הקוד הוחלף");
     } catch (e) { $("#newErr").textContent = "לא הצליח – בדקו את החיבור"; }
   };
-  $("#doOut").onclick = () => {
-    if (!confirm("לצאת מהניהול במכשיר הזה? (הרשימה נשארת בשרת)")) return;
+  $("#doOut").onclick = async () => {
+    if (!(await ask("לצאת מהניהול במכשיר הזה? (הרשימה נשארת בשרת)", "יציאה"))) return;
     admKey = ""; store.set("sd_adm", ""); masterKey = ""; store.set("sd_master", ""); folders = []; save(true); admWatch(); rewatch(); closeModal(); render();
   };
 }
@@ -933,6 +1048,9 @@ function readHash() {
     admKeyOf(code).then(k => { if (k !== admKey) { admKey = ""; render(); const i = $("#admIn"); if (i) { i.value = code; admLogin(); } } });
   }
   else if (h === "customer") { admin = false; store.set("sd_admin", false); }
+  else if (/^s=[A-Z0-9]{10}$/.test(h)) {             // the support link: all the customers, with a customer's rights (this visit only)
+    admin = false; supCode = h.slice(2); supT = null; supList = []; custCode = ""; pubList = []; players = [];
+  }
   else if (/^c=[A-Z0-9]{10}$/.test(h)) {             // the customer's permanent link: its list comes from the server
     admin = false;                                   // this visit only - a management browser stays management
     if (custCode !== h.slice(2)) { custCode = h.slice(2); store.set("sd_cust", custCode); players = []; store.set("sd_players", players); }
@@ -956,7 +1074,7 @@ function readHash() {
       $("#box").querySelectorAll("[data-pick]").forEach(el => el.onclick = () => { selFolder = +el.dataset.pick; addPlayers(list, selFolder); closeModal(); toast("נוסף ל-" + folders[selFolder].name); });
     } else if (list.length) toast("הוספת נגנים נעשית דרך התמיכה");
   }
-  if (!/^c=[A-Z0-9]{10}$/.test(h)) history.replaceState(null, "", location.pathname);
+  if (!/^[cs]=[A-Z0-9]{10}$/.test(h)) history.replaceState(null, "", location.pathname);
 }
 window.addEventListener("hashchange", () => { readHash(); setManifest(); watchPub(); rewatch(); admWatch(); render(); });
 readHash(); watchPub(); rewatch(); admWatch(); render();
@@ -965,6 +1083,7 @@ if (admin && admKey) { if (ensureIds()) save(); else pullPubs().then(publishAll)
 setInterval(render, 15000);                                    // "not connected for N minutes" keeps counting
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEv = e; render(); });
 function installBar() {
+  if (supCode && !admin) return "";                   // the support link is opened from its link (an installed app opens one customer)
   if ((admin ? !admKey : !custCode) || matchMedia("(display-mode: standalone)").matches
       || Date.now() - Number(store.get(admin ? "sd_inst_no_a" : "sd_inst_no", 0) || 0) < 7 * 864e5) return "";   // "not now" = a week
   if (admin && !installEv) return "";

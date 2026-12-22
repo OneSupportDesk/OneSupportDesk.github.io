@@ -56,6 +56,10 @@ button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
 .act.blue:hover{background:#dbe7ff}
 .act[disabled]{opacity:.4;cursor:default}
 .act .note{font-size:11px;color:var(--sub);font-weight:400}
+.split{grid-column:span 2;display:grid;grid-template-columns:1fr 1fr;border-radius:12px;overflow:hidden;background:#f3f4f6}
+.split .act{border-radius:0;background:transparent}
+.split .act+.act{border-right:1px solid #e5e7eb}
+.split .act.on{color:var(--ok)}
 .empty{text-align:center;padding:40px 16px;color:var(--sub)}
 .empty i{font-size:46px;color:var(--accent);display:block;margin-bottom:8px}
 .cols{display:grid;grid-template-columns:300px 1fr;gap:14px}
@@ -409,6 +413,9 @@ const ACTIONS = [
   { do: "prnopen", icon: "ti-adjustments", label: "הגדרות מדפסת", win: true },
   { do: "prnclear", icon: "ti-trash-x", label: "נקה הדפסות ממתינות", win: true, red: true,
     ask: r => "למחוק את כל ההדפסות שממתינות" + (r.prn ? " במדפסת " + r.prn : " במדפסת") + "?" },
+  { do: "lock", icon: "ti-lock", label: "נעל אפליקציה", app: true, lock: true,          // the Windows agent: the main app full screen, no minimize/close
+    ask: "לנעול את האפליקציה? היא תהיה במסך מלא, בלי מזעור וסגירה. במחשב: 5 לחיצות על F12 משחררות ל-10 דקות." },
+  { do: "unlock", icon: "ti-lock-open", label: "שחרר נעילה", app: true, lock: true },   // for 10 minutes - the app stays open
 ];
 async function send(k, what) {
   const id = "w" + Date.now();
@@ -487,12 +494,22 @@ function playerCard(p, ctx) {
       return `<button class="act${a.red ? " red" : ""}" data-act="${i}" ${dis ? "disabled title='לא נבחרה אפליקציה בנגן'" : ""}><i class="ti ${a.icon}"></i>${a.label}${dis ? `<span class="note">לא נבחרה אפליקציה</span>` : ""}</button>`; };
     if (win) html += `<div class="grp"><i class="ti ti-device-desktop"></i>מחשב</div>`;
     html += `<div class="acts">`;
-    ACTIONS.forEach((a, i) => { if (a.admin && ctx !== "admin") return; if (a.win) return; html += btn(a, i); });
+    ACTIONS.forEach((a, i) => { if (a.admin && ctx !== "admin") return; if (a.win || a.lock) return; html += btn(a, i); });
+    if (win) {                                        // one button in two: lock / release (the state under each half)
+      const li = ACTIONS.findIndex(a => a.do === "lock"), ui = ACTIONS.findIndex(a => a.do === "unlock");
+      const rel = r.lk === 2 && Number(r.lku) > Date.now(), locked = r.lk === 1 || (r.lk === 2 && !rel);
+      const dis = !hasApp ? "disabled title='לא נבחרה אפליקציה בנגן'" : "";
+      html += `<div class="split"><button class="act${locked ? " on" : ""}" data-act="${li}" ${dis}><i class="ti ti-lock"></i>נעל אפליקציה${locked ? `<span class="note">נעולה ✓</span>` : ""}</button>`
+        + `<button class="act" data-act="${ui}" ${dis}><i class="ti ti-lock-open"></i>שחרר נעילה${rel ? `<span class="note">עד ${hm(Number(r.lku))}</span>` : ""}</button></div>`;
+    }
     html += `<a class="act blue" ${ad ? `href="anydesk:${ad}"` : "disabled"} style="text-decoration:none"><i class="ti ti-plug-connected"></i>התחבר ב-AnyDesk${ad ? `<span class="note ltr">${ad.replace(/(\d)(?=(\d{3})+$)/g, "$1 ")}</span>` : ""}</a>`;
     html += `<button class="act" data-hist><i class="ti ti-history"></i>היסטוריה</button></div>`;
     if (win) {                                        // the computer's default printer (checked when asked)
-      const ps = String(r.prs || ""), fresh = r.prct && Date.now() - Number(r.prct) < 1800000;
-      html += `<div class="grp"><i class="ti ti-printer"></i>מדפסת</div><div class="prnline">${r.prt
+      // the status for one minute after a check, then only the printer's name
+      const ps = String(r.prs || ""), fresh = r.prct && Date.now() - Number(r.prct) < 60000, now1 = r.prt && Date.now() - Number(r.prt) < 60000;
+      html += `<div class="grp"><i class="ti ti-printer"></i>מדפסת</div><div class="prnline">${r.prt && !now1
+        ? `<b>${esc(r.prn || "אין מדפסת ברירת מחדל")}</b>`
+        : r.prt
         ? `${esc(r.prn || "אין מדפסת ברירת מחדל")} · <b style="color:var(--${r.prk ? "ok" : "bad"})">${r.prk ? "זמינה ✓" : "לא זמינה ✗"}</b>`
           + `${ps && ps !== "זמינה" ? " · " + esc(ps.replace(/^זמינה · /, "")) : ""} · נבדק ${hm(Number(r.prt))}`
           + `${fresh && r.prc ? `<br><span class="details">${esc(r.prc)} (${hm(Number(r.prct))})</span>` : ""}`

@@ -70,7 +70,9 @@ input.in:focus{outline:2px solid #bfdbfe;border-color:var(--accent)}
 .modal.show{display:flex}
 .ask{position:fixed;inset:0;background:rgba(17,24,39,.5);display:flex;align-items:center;justify-content:center;z-index:70;padding:14px}
 .ask .askbox{background:var(--card);border-radius:var(--r);padding:18px;width:100%;max-width:420px;box-shadow:0 10px 40px rgba(0,0,0,.25)}
-.ask h3{margin:0 0 8px;font-size:17px}.btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.ask h3{margin:0 0 8px;font-size:17px}
+.btn2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.btn2 .btn{width:100%;justify-content:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btn.warnb{background:var(--warnbg);border-color:var(--warn);color:var(--warn)}.btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
 .tag{display:inline-block;font-size:12px;font-weight:500;padding:1px 8px;border-radius:999px;background:var(--warnbg);color:var(--warn);margin-inline-start:6px;vertical-align:middle}
 .box{background:#fff;border-radius:18px;padding:18px;max-width:560px;width:100%;max-height:90vh;overflow:auto}
 .box h2{font-size:18px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
@@ -620,17 +622,17 @@ function renderAdmin() {
         <i class="ti ti-chevron-left" style="color:var(--sub)"></i></div>`;
     }).join("");
     const allOff = folders.every(x => x.off);
-    const bar = `<div class="row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap"><button class="btn" data-copysup><i class="ti ti-copy"></i> העתק קישור לתמיכה</button>
-      <button class="btn" data-offall><i class="ti ti-${allOff ? "player-play" : "tool"}"></i> ${allOff ? "החזר שירות לכל הלקוחות" : "השבת לכל הלקוחות"}</button></div>`;
+    const bar = `<div class="btn2" style="margin-bottom:10px"><button class="btn" data-copysup><i class="ti ti-copy"></i> העתק קישור לתמיכה</button>
+      <button class="btn${allOff ? " warnb" : ""}" data-offall><i class="ti ti-${allOff ? "player-play" : "tool"}"></i> ${allOff ? "החזר שירות לכל הלקוחות" : "השבת לכל הלקוחות"}</button></div>`;
     $("#main").innerHTML = installBar() + bar + (folders.length > 6 ? `<div class="row" style="margin-bottom:10px"><input class="in" id="findIn" placeholder="חיפוש לקוח" value="${esc(q)}"></div>` : "")
       + `<div class="cards">${cards || `<div class="details">לא נמצא לקוח בשם הזה</div>`}</div>`;
     const fi = $("#findIn");
     if (fi) { fi.oninput = () => render(); if (focused) { fi.focus(); fi.setSelectionRange(fi.value.length, fi.value.length); } }
     return;
   }
-  let html = `<div class="card"><div class="row" style="flex-wrap:wrap;gap:8px"><span class="grow details" style="margin:0">${f.players.length} נגנים</span>
+  let html = `<div class="card"><div class="details" style="margin:0 0 10px">${f.players.length} נגנים</div><div class="btn2">
       <button class="btn" data-copylink><i class="ti ti-copy"></i> העתק קישור ללקוח</button>
-      <button class="btn" data-offf><i class="ti ti-${f.off ? "player-play" : "tool"}"></i> ${f.off ? "החזר שירות" : "השבת שירות"}</button>
+      <button class="btn${f.off ? " warnb" : ""}" data-offf><i class="ti ti-${f.off ? "player-play" : "tool"}"></i> ${f.off ? "החזר שירות" : "השבת שירות"}</button>
       </div>${f.off ? `<div class="details" style="margin-top:8px;color:var(--warn)"><i class="ti ti-tool"></i> השירות מושבת – הלקוח (וגם התמיכה) רואים רק: "${OFF_MSG}"</div>` : ""}</div>`;
   html += f.players.length ? sorted(f.players).map(p => playerCard(p, "admin")).join("")
                            : `<div class="card empty pl"><i class="ti ti-qrcode"></i>לחצו "הוסף נגן" – סריקה או הדבקת קוד מהנגן</div>`;

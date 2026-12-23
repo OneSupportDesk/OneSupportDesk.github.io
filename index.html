@@ -414,9 +414,9 @@ const ACTIONS = [
   { do: "prnopen", icon: "ti-adjustments", label: "הגדרות מדפסת", win: true },
   { do: "prnclear", icon: "ti-trash-x", label: "נקה הדפסות ממתינות", win: true, red: true,
     ask: r => "למחוק את כל ההדפסות שממתינות" + (r.prn ? " במדפסת " + r.prn : " במדפסת") + "?" },
-  { do: "lock", icon: "ti-lock", label: "נעל אפליקציה", app: true, lock: true,          // the Windows agent: the main app full screen, no minimize/close
-    ask: "לנעול את האפליקציה? היא תהיה במסך מלא, בלי מזעור וסגירה. במחשב: 5 לחיצות על F12 משחררות ל-2 דקות. \"שחרר נעילה\" כאן משהה את הנעילה לשעה." },
-  { do: "unlock", icon: "ti-lock-open", label: "שחרר נעילה", app: true, lock: true },   // for 10 minutes - the app stays open
+  { do: "lock", icon: "ti-lock", label: "נעל מסך", app: true, lock: true,               // the Windows agent: only the queue app, full screen
+    ask: "לנעול את המסך? רק מערכת התורים, במסך מלא, בלי גישה לשום דבר אחר. במחשב: 5 לחיצות על F12 משחררות." },
+  { do: "unlock", icon: "ti-lock-open", label: "שחרר מסך", app: true, lock: true },     // until "נעל מסך" (here) / "נעל עכשיו" (the agent)
 ];
 async function send(k, what) {
   const id = "w" + Date.now();
@@ -500,10 +500,10 @@ function playerCard(p, ctx) {
     ACTIONS.forEach((a, i) => { if (a.admin && ctx !== "admin") return; if (a.win || a.lock) return; html += btn(a, i); });
     if (win) {                                        // one button in two: lock / release (the state under each half)
       const li = ACTIONS.findIndex(a => a.do === "lock"), ui = ACTIONS.findIndex(a => a.do === "unlock");
-      const rel = r.lk === 2 && Number(r.lku) > Date.now(), locked = r.lk === 1 || (r.lk === 2 && !rel);
+      const rel = r.lk === 2, locked = r.lk === 1;                 // the colour is the state: red = locked, green = released
       const dis = !hasApp ? "disabled title='לא נבחרה אפליקציה בנגן'" : "";
-      html += `<div class="split"><button class="act${locked ? " lk" : ""}" data-act="${li}" ${dis}><i class="ti ti-lock"></i>נעל אפליקציה${locked ? `<span class="note">נעולה ✓</span>` : ""}</button>`
-        + `<button class="act${rel ? " rl" : ""}" data-act="${ui}" ${dis}><i class="ti ti-lock-open"></i>שחרר נעילה${rel ? `<span class="note">עד ${hm(Number(r.lku))}</span>` : ""}</button></div>`;
+      html += `<div class="split"><button class="act${locked ? " lk" : ""}" data-act="${li}" ${dis}><i class="ti ti-lock"></i>נעל מסך</button>`
+        + `<button class="act${rel ? " rl" : ""}" data-act="${ui}" ${dis}><i class="ti ti-lock-open"></i>שחרר מסך</button></div>`;
     }
     html += `<a class="act blue" ${ad ? `href="anydesk:${ad}"` : "disabled"} style="text-decoration:none"><i class="ti ti-plug-connected"></i>התחבר ב-AnyDesk${ad ? `<span class="note ltr">${ad.replace(/(\d)(?=(\d{3})+$)/g, "$1 ")}</span>` : ""}</a>`;
     html += `<button class="act" data-hist><i class="ti ti-history"></i>היסטוריה</button></div>`;

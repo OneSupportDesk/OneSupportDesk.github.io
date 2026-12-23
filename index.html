@@ -415,7 +415,7 @@ const ACTIONS = [
   { do: "prnclear", icon: "ti-trash-x", label: "נקה הדפסות ממתינות", win: true, red: true,
     ask: r => "למחוק את כל ההדפסות שממתינות" + (r.prn ? " במדפסת " + r.prn : " במדפסת") + "?" },
   { do: "lock", icon: "ti-lock", label: "נעל אפליקציה", app: true, lock: true,          // the Windows agent: the main app full screen, no minimize/close
-    ask: "לנעול את האפליקציה? היא תהיה במסך מלא, בלי מזעור וסגירה. במחשב: 5 לחיצות על F12 משחררות ל-10 דקות." },
+    ask: "לנעול את האפליקציה? היא תהיה במסך מלא, בלי מזעור וסגירה. במחשב: 5 לחיצות על F12 משחררות ל-2 דקות. \"שחרר נעילה\" כאן משהה את הנעילה לשעה." },
   { do: "unlock", icon: "ti-lock-open", label: "שחרר נעילה", app: true, lock: true },   // for 10 minutes - the app stays open
 ];
 async function send(k, what) {

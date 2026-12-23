@@ -404,6 +404,7 @@ document.addEventListener("click", () => { try { if (window.Notification && Noti
 // ------------------------------------------------------------------ commands
 const ACTIONS = [
   { do: "reboot", icon: "ti-refresh", label: "הפעלה מחדש", ask: "להפעיל מחדש את הנגן?" },
+  { do: "reboot", icon: "ti-refresh", label: "הפעל מחדש את המחשב", ask: "להפעיל מחדש את המחשב?", wr: true },   // the Windows agent's button
   { do: "apprestart", icon: "ti-reload", label: "הפעל מחדש את האפליקציה", app: true },
   { do: "app", icon: "ti-app-window", label: "הבא לחזית", app: true },
   { do: "shot", icon: "ti-camera", label: "צילום מסך" },
@@ -490,23 +491,30 @@ function playerCard(p, ctx) {
     html += `<div class="details">${det.join(" · ")}</div>`;
     const win = k[0] === "w";
     const pd = pending[k];
-    const pdLine = pd ? `<div class="${pd.done ? "done" : "details"}" style="margin-top:6px">${pd.done ? (k[0] === "w" ? "✓ המחשב ביצע: " : "✓ הנגן ביצע: ") : (k[0] === "w" ? "⏳ ממתין למחשב: " : "⏳ ממתין לנגן: ")}${esc((ACTIONS.find(a => a.do === pd.what) || {}).label || pd.what)}</div>` : "";
+    const pdLabel = pd ? ((win && ACTIONS.find(a => a.wr && a.do === pd.what)) || ACTIONS.find(a => a.do === pd.what && !a.wr) || {}).label || pd.what : "";
+    const pdLine = pd ? `<div class="${pd.done ? "done" : "details"}" style="margin-top:6px">${pd.done ? (k[0] === "w" ? "✓ המחשב ביצע: " : "✓ הנגן ביצע: ") : (k[0] === "w" ? "⏳ ממתין למחשב: " : "⏳ ממתין לנגן: ")}${esc(pdLabel)}</div>` : "";
     const pdPrn = pd && win && String(pd.what).startsWith("prn");      // a printer command: its status next to the printer
-    if (pd && !pdPrn) html += `<div class="${pd.done ? "done" : "details"}" style="margin-top:6px">${pd.done ? (k[0] === "w" ? "✓ המחשב ביצע: " : "✓ הנגן ביצע: ") : (k[0] === "w" ? "⏳ ממתין למחשב: " : "⏳ ממתין לנגן: ")}${esc((ACTIONS.find(a => a.do === pd.what) || {}).label || pd.what)}</div>`;
+    if (pd && !pdPrn) html += pdLine;
     const btn = (a, i) => { const dis = a.app && !hasApp;
       return `<button class="act${a.red ? " red" : ""}" data-act="${i}" ${dis ? "disabled title='לא נבחרה אפליקציה בנגן'" : ""}><i class="ti ${a.icon}"></i>${a.label}${dis ? `<span class="note">לא נבחרה אפליקציה</span>` : ""}</button>`; };
     if (win) html += `<div class="grp"><i class="ti ti-device-desktop"></i>מחשב</div>`;
+    const adLink = `<a class="act blue" ${ad ? `href="anydesk:${ad}"` : "disabled"} style="text-decoration:none"><i class="ti ti-plug-connected"></i>התחבר ב-AnyDesk${ad ? `<span class="note ltr">${ad.replace(/(\d)(?=(\d{3})+$)/g, "$1 ")}</span>` : ""}</a>`;
+    const histBtn = `<button class="act" data-hist><i class="ti ti-history"></i>היסטוריה</button>`;
     html += `<div class="acts">`;
-    ACTIONS.forEach((a, i) => { if (a.admin && ctx !== "admin") return; if (a.win || a.lock) return; html += btn(a, i); });
-    if (win) {                                        // one button in two: lock / release (the state under each half)
-      const li = ACTIONS.findIndex(a => a.do === "lock"), ui = ACTIONS.findIndex(a => a.do === "unlock");
+    if (win) {                                        // the computer: lock/release · support · screenshot · front · history · AnyDesk · connect · app · computer
+      const A = d => ACTIONS.findIndex(a => a.do === d && (d !== "reboot" || a.wr));
+      const B = d => btn(ACTIONS[A(d)], A(d));
+      const li = A("lock"), ui = A("unlock");
       const rel = r.lk === 2, locked = r.lk === 1;                 // the colour is the state: red = locked, green = released
       const dis = !hasApp ? "disabled title='לא נבחרה אפליקציה בנגן'" : "";
       html += `<div class="split"><button class="act${locked ? " lk" : ""}" data-act="${li}" ${dis}><i class="ti ti-lock"></i>נעל מסך</button>`
         + `<button class="act${rel ? " rl" : ""}" data-act="${ui}" ${dis}><i class="ti ti-lock-open"></i>שחרר מסך</button></div>`;
+      if (ctx === "admin") html += B("agent");
+      html += B("shot") + B("app") + histBtn + B("anydesk") + adLink + B("apprestart") + B("reboot") + `</div>`;
+    } else {
+      ACTIONS.forEach((a, i) => { if (a.admin && ctx !== "admin") return; if (a.win || a.lock || a.wr) return; html += btn(a, i); });
+      html += adLink + histBtn + `</div>`;
     }
-    html += `<a class="act blue" ${ad ? `href="anydesk:${ad}"` : "disabled"} style="text-decoration:none"><i class="ti ti-plug-connected"></i>התחבר ב-AnyDesk${ad ? `<span class="note ltr">${ad.replace(/(\d)(?=(\d{3})+$)/g, "$1 ")}</span>` : ""}</a>`;
-    html += `<button class="act" data-hist><i class="ti ti-history"></i>היסטוריה</button></div>`;
     if (win) {                                        // the computer's default printer (checked when asked)
       // the status for one minute after a check, then only the printer's name
       const ps = String(r.prs || ""), fresh = r.prct && Date.now() - Number(r.prct) < 60000, now1 = r.prt && Date.now() - Number(r.prt) < 60000;

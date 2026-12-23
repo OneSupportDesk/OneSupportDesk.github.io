@@ -59,7 +59,8 @@ button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
 .split{grid-column:span 2;display:grid;grid-template-columns:1fr 1fr;border-radius:12px;overflow:hidden;background:#f3f4f6}
 .split .act{border-radius:0;background:transparent}
 .split .act+.act{border-right:1px solid #e5e7eb}
-.split .act.on{color:var(--ok)}
+.split .act.lk{color:var(--bad)}
+.split .act.rl{color:var(--ok)}
 .empty{text-align:center;padding:40px 16px;color:var(--sub)}
 .empty i{font-size:46px;color:var(--accent);display:block;margin-bottom:8px}
 .cols{display:grid;grid-template-columns:300px 1fr;gap:14px}
@@ -489,7 +490,9 @@ function playerCard(p, ctx) {
     html += `<div class="details">${det.join(" · ")}</div>`;
     const win = k[0] === "w";
     const pd = pending[k];
-    if (pd) html += `<div class="${pd.done ? "done" : "details"}" style="margin-top:6px">${pd.done ? (k[0] === "w" ? "✓ המחשב ביצע: " : "✓ הנגן ביצע: ") : (k[0] === "w" ? "⏳ ממתין למחשב: " : "⏳ ממתין לנגן: ")}${esc((ACTIONS.find(a => a.do === pd.what) || {}).label || pd.what)}</div>`;
+    const pdLine = pd ? `<div class="${pd.done ? "done" : "details"}" style="margin-top:6px">${pd.done ? (k[0] === "w" ? "✓ המחשב ביצע: " : "✓ הנגן ביצע: ") : (k[0] === "w" ? "⏳ ממתין למחשב: " : "⏳ ממתין לנגן: ")}${esc((ACTIONS.find(a => a.do === pd.what) || {}).label || pd.what)}</div>` : "";
+    const pdPrn = pd && win && String(pd.what).startsWith("prn");      // a printer command: its status next to the printer
+    if (pd && !pdPrn) html += `<div class="${pd.done ? "done" : "details"}" style="margin-top:6px">${pd.done ? (k[0] === "w" ? "✓ המחשב ביצע: " : "✓ הנגן ביצע: ") : (k[0] === "w" ? "⏳ ממתין למחשב: " : "⏳ ממתין לנגן: ")}${esc((ACTIONS.find(a => a.do === pd.what) || {}).label || pd.what)}</div>`;
     const btn = (a, i) => { const dis = a.app && !hasApp;
       return `<button class="act${a.red ? " red" : ""}" data-act="${i}" ${dis ? "disabled title='לא נבחרה אפליקציה בנגן'" : ""}><i class="ti ${a.icon}"></i>${a.label}${dis ? `<span class="note">לא נבחרה אפליקציה</span>` : ""}</button>`; };
     if (win) html += `<div class="grp"><i class="ti ti-device-desktop"></i>מחשב</div>`;
@@ -499,8 +502,8 @@ function playerCard(p, ctx) {
       const li = ACTIONS.findIndex(a => a.do === "lock"), ui = ACTIONS.findIndex(a => a.do === "unlock");
       const rel = r.lk === 2 && Number(r.lku) > Date.now(), locked = r.lk === 1 || (r.lk === 2 && !rel);
       const dis = !hasApp ? "disabled title='לא נבחרה אפליקציה בנגן'" : "";
-      html += `<div class="split"><button class="act${locked ? " on" : ""}" data-act="${li}" ${dis}><i class="ti ti-lock"></i>נעל אפליקציה${locked ? `<span class="note">נעולה ✓</span>` : ""}</button>`
-        + `<button class="act" data-act="${ui}" ${dis}><i class="ti ti-lock-open"></i>שחרר נעילה${rel ? `<span class="note">עד ${hm(Number(r.lku))}</span>` : ""}</button></div>`;
+      html += `<div class="split"><button class="act${locked ? " lk" : ""}" data-act="${li}" ${dis}><i class="ti ti-lock"></i>נעל אפליקציה${locked ? `<span class="note">נעולה ✓</span>` : ""}</button>`
+        + `<button class="act${rel ? " rl" : ""}" data-act="${ui}" ${dis}><i class="ti ti-lock-open"></i>שחרר נעילה${rel ? `<span class="note">עד ${hm(Number(r.lku))}</span>` : ""}</button></div>`;
     }
     html += `<a class="act blue" ${ad ? `href="anydesk:${ad}"` : "disabled"} style="text-decoration:none"><i class="ti ti-plug-connected"></i>התחבר ב-AnyDesk${ad ? `<span class="note ltr">${ad.replace(/(\d)(?=(\d{3})+$)/g, "$1 ")}</span>` : ""}</a>`;
     html += `<button class="act" data-hist><i class="ti ti-history"></i>היסטוריה</button></div>`;
@@ -513,7 +516,7 @@ function playerCard(p, ctx) {
         ? `${esc(r.prn || "אין מדפסת ברירת מחדל")} · <b style="color:var(--${r.prk ? "ok" : "bad"})">${r.prk ? "זמינה ✓" : "לא זמינה ✗"}</b>`
           + `${ps && ps !== "זמינה" ? " · " + esc(ps.replace(/^זמינה · /, "")) : ""} · נבדק ${hm(Number(r.prt))}`
           + `${fresh && r.prc ? `<br><span class="details">${esc(r.prc)} (${hm(Number(r.prct))})</span>` : ""}`
-        : "עוד לא נבדקה – \"בדוק סטטוס מדפסת\""}</div><div class="acts">`;
+        : "עוד לא נבדקה – \"בדוק סטטוס מדפסת\""}</div>${pdPrn ? pdLine : ""}<div class="acts">`;
       ACTIONS.forEach((a, i) => { if (a.win) html += btn(a, i); });
       html += `</div>`;
     }
